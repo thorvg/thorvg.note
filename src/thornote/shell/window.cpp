@@ -147,7 +147,17 @@ public:
         app->chooseFile = [this](bool save, const storage::Path& initial, FileChosen done) {
             showFileDialog(save, initial, std::move(done));
         };
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+        if (browserFoldersAvailable()) {
+            app->chooseFolder = [](const storage::Path& initial, FileChosen done) {
+                auto request = new DialogRequest{std::move(done), utf8(initial)};
+                browserChooseFolder([request](const char* const* paths, const char* error) {
+                    if (error) SDL_SetError("%s", error);
+                    dialogCallback(request, error ? nullptr : paths, 0);
+                });
+            };
+        }
+#else
         app->chooseFolder = [this](const storage::Path& initial, FileChosen done) {
             auto request = new DialogRequest{std::move(done), utf8(initial)};
             SDL_ShowOpenFolderDialog(dialogCallback, request, window, request->initial.empty() ? nullptr : request->initial.c_str(), false);

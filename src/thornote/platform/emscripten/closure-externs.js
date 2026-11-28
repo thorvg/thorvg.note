@@ -14,6 +14,7 @@ ThorNoteFS.prototype.unlink;
 ThorNoteFS.prototype.rename;
 ThorNoteFS.prototype.stat;
 ThorNoteFS.prototype.utime;
+ThorNoteFS.prototype.readdir;
 
 // MEMFS also accesses these attributes by their string names in setattr.
 /** @record */

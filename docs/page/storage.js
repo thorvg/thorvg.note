@@ -2,25 +2,236 @@
     window.ThorNoteStorage = function (module, notes, settings, sample, theme, layout) {
         var fs = module.FS;
         var root = '/persist/' + encodeURIComponent(location.pathname + '|' + sample + '|' + (theme || 'default') + '|' + layout);
-        var callbacks = [];
-        var syncing = false;
+        var requests = [];
+        var fileLimit = 16 * 1024 * 1024, folderLimit = 4096;
+        var links = [], work = Promise.resolve(), reconnecting = false;
         function exists(path) { return fs.analyzePath(path).exists; }
-        function flush() {
-            if (syncing || !callbacks.length) return;
-            syncing = true;
-            var pending = callbacks.splice(0);
-            function finish(error) {
-                syncing = false;
-                pending.forEach(function (done) { done(error ? String(error) : ''); });
-                flush();
+        function message(error) { return error && error.message ? error.message : String(error); }
+        function queue(task) {
+            var next = work.then(task);
+            work = next.catch(function () {});
+            return next;
+        }
+        async function persist() {
+            var pending = requests.splice(0), errors = [], wrote = false;
+            for (var link of links.slice()) {
+                try {
+                    var local = mirrorFiles(link);
+                    var changed = Object.keys(local).filter(function (relative) {
+                        var known = link.files[relative];
+                        return !known || (known.mtime !== local[relative] && known.conflict !== local[relative]);
+                    });
+                    var removed = Object.keys(link.files).filter(function (relative) { return !(relative in local); });
+                    if (!changed.length && !removed.length) continue;
+                    if (!await permitted(link, false)) {
+                        reconnect();
+                        throw new Error('Click the page to allow saving to "' + linkName(link) + '" on disk');
+                    }
+                    var conflicts = [];
+                    for (var relative of changed) {
+                        var known = link.files[relative], disk = await diskFile(link, relative);
+                        if (disk && (!known || (disk.lastModified !== known.modified && known.conflict === undefined))) {
+                            link.files[relative] = Object.assign({}, known, {conflict: local[relative]});
+                            conflicts.push(relative || linkName(link));
+                            continue;
+                        }
+                        var handle = await diskHandle(link, relative, true);
+                        var writer = await handle.createWritable();
+                        await writer.write(fs.readFile(mirrorPath(link, relative)));
+                        await writer.close();
+                        link.files[relative] = {modified: (await handle.getFile()).lastModified, mtime: local[relative]};
+                    }
+                    for (var relative of removed) {
+                        var known = link.files[relative];
+                        delete link.files[relative];
+                        if (link.kind === 'file') continue;
+                        var disk = await diskFile(link, relative);
+                        if (disk && disk.lastModified === known.modified) {
+                            var parts = relative.split('/'), directory = link.handle;
+                            for (var i = 0; i + 1 < parts.length; ++i) directory = await directory.getDirectoryHandle(parts[i]);
+                            await directory.removeEntry(parts[parts.length - 1]);
+                        }
+                    }
+                    if (conflicts.length) {
+                        await saveLinks();
+                        throw new Error('Changed on disk in "' + linkName(link) + '": ' + conflicts.join(', ') + '. Save again to replace it.');
+                    }
+                    wrote = true;
+                } catch (error) { errors.push(message(error)); }
             }
-            try { fs.syncfs(false, finish); }
-            catch (error) { finish(error); }
+            links = links.filter(function (link) { return link.kind !== 'file' || exists(link.path); });
+            if (wrote) await saveLinks().catch(function (error) { errors.push(message(error)); });
+            var linkError = errors.join('; ');
+            var error = await new Promise(function (resolve) {
+                try { fs.syncfs(false, resolve); }
+                catch (failure) { resolve(failure); }
+            });
+            pending.forEach(function (entry) { entry.done(error ? String(error) : entry.links ? linkError : ''); });
         }
-        function sync(done) {
-            callbacks.push(done);
-            flush();
+        function textFile(name) { return /\.(md|txt)$/i.test(name); }
+        function hidden(name) { return name.charAt(0) === '.' || name === 'node_modules'; }
+        function mirrorPath(link, relative) { return relative ? link.path + '/' + relative : link.path; }
+        function modified(path) { return fs.stat(path).mtime.getTime(); }
+        function uniquePath(directory, name) {
+            var dot = name.lastIndexOf('.');
+            var stem = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : '';
+            var path = directory + '/' + name;
+            for (var number = 2; exists(path); ++number) path = directory + '/' + stem + ' (' + number + ')' + extension;
+            return path;
         }
+        function validName(name) { return name && name !== '.' && name !== '..' && !/[\/\\\x00-\x1f\x7f]/.test(name); }
+        function checkFile(file) {
+            if (!textFile(file.name)) throw new Error('Unsupported file: ' + file.name);
+            if (file.size > fileLimit) throw new Error('File is too large: ' + file.name);
+            if (!validName(file.name)) throw new Error('Invalid filename');
+        }
+        function mirrorFiles(link) {
+            var result = {};
+            if (link.kind === 'file') {
+                if (exists(link.path)) result[''] = modified(link.path);
+                return result;
+            }
+            (function walk(relative) {
+                var directory = mirrorPath(link, relative);
+                var names;
+                try { names = fs.readdir(directory); } catch (error) { return; }
+                names.forEach(function (name) {
+                    if (name === '.' || name === '..' || hidden(name)) return;
+                    var child = relative ? relative + '/' + name : name;
+                    try { fs.readdir(mirrorPath(link, child)); }
+                    catch (error) {
+                        if (textFile(name)) result[child] = modified(mirrorPath(link, child));
+                        return;
+                    }
+                    walk(child);
+                });
+            })('');
+            return result;
+        }
+        async function diskHandle(link, relative, create) {
+            if (link.kind === 'file') return link.handle;
+            var parts = relative.split('/'), directory = link.handle;
+            for (var i = 0; i + 1 < parts.length; ++i) directory = await directory.getDirectoryHandle(parts[i], {create: create});
+            return directory.getFileHandle(parts[parts.length - 1], {create: create});
+        }
+        async function diskFile(link, relative) {
+            try { return await (await diskHandle(link, relative, false)).getFile(); }
+            catch (error) {
+                if (error.name === 'NotFoundError') return null;
+                throw error;
+            }
+        }
+        function linkName(link) { return link.handle.name; }
+        async function permitted(link, request) {
+            var options = {mode: 'readwrite'};
+            if (await link.handle.queryPermission(options) === 'granted') return true;
+            return request && await link.handle.requestPermission(options) === 'granted';
+        }
+        async function transact(mode, action) {
+            var db = await new Promise(function (resolve, reject) {
+                var request = indexedDB.open('thornote-links', 1);
+                request.onupgradeneeded = function () { request.result.createObjectStore('links'); };
+                request.onsuccess = function () { resolve(request.result); };
+                request.onerror = function () { reject(request.error); };
+            });
+            try {
+                return await new Promise(function (resolve, reject) {
+                    var transaction = db.transaction('links', mode);
+                    var request = action(transaction.objectStore('links'));
+                    transaction.oncomplete = function () { resolve(request.result); };
+                    transaction.onerror = function () { reject(transaction.error); };
+                });
+            } finally { db.close(); }
+        }
+        function saveLinks() {
+            var value = links.map(function (link) { return {path: link.path, handle: link.handle, kind: link.kind, files: link.files}; });
+            return transact('readwrite', function (store) { return store.put(value, root); });
+        }
+        function reconnect() {
+            if (reconnecting) return;
+            reconnecting = true;
+            var events = ['pointerdown', 'keydown'];
+            function grant() {
+                events.forEach(function (name) { document.removeEventListener(name, grant, true); });
+                reconnecting = false;
+                (async function () {
+                    for (var link of links)
+                        if (!await permitted(link, false)) await permitted(link, true).catch(function () { return false; });
+                })().then(refresh, function () {});
+            }
+            events.forEach(function (name) { document.addEventListener(name, grant, true); });
+        }
+        async function refreshLink(link) {
+            if (!await permitted(link, false)) {
+                reconnect();
+                return false;
+            }
+            if (link.kind === 'file' && !await diskFile(link, '')) {
+                link.gone = true;
+                return true;
+            }
+            var local = mirrorFiles(link), disk = {}, changed = false, count = 0;
+            if (link.kind === 'file') disk[''] = link.handle;
+            else await (async function walk(directory, relative) {
+                for await (var entry of directory.values()) {
+                    if (hidden(entry.name) || count >= folderLimit) continue;
+                    var child = relative ? relative + '/' + entry.name : entry.name;
+                    if (entry.kind === 'directory') await walk(entry, child);
+                    else if (textFile(entry.name) && validName(entry.name)) {
+                        disk[child] = entry;
+                        ++count;
+                    }
+                }
+            })(link.handle, '');
+            for (var relative in disk) {
+                var file;
+                try { file = await disk[relative].getFile(); }
+                catch (error) {
+                    if (error.name === 'NotFoundError') continue;
+                    throw error;
+                }
+                var known = link.files[relative], path = mirrorPath(link, relative);
+                if (known && known.modified === file.lastModified) continue;
+                if (relative in local && (!known || known.mtime !== local[relative])) continue;
+                if (file.size > fileLimit) continue;
+                fs.mkdirTree(path.slice(0, path.lastIndexOf('/')));
+                fs.writeFile(path, new Uint8Array(await file.arrayBuffer()));
+                fs.utime(path, file.lastModified, file.lastModified);
+                link.files[relative] = {modified: file.lastModified, mtime: modified(path)};
+                changed = true;
+            }
+            for (var relative of Object.keys(link.files)) {
+                if (relative in disk) continue;
+                if (local[relative] === link.files[relative].mtime) fs.unlink(mirrorPath(link, relative));
+                delete link.files[relative];
+                changed = true;
+            }
+            return changed;
+        }
+        function refresh() {
+            return queue(async function () {
+                var changed = false;
+                for (var link of links) {
+                    try { changed = await refreshLink(link) || changed; }
+                    catch (error) { console.warn('Could not refresh "' + linkName(link) + '"', error); }
+                }
+                links = links.filter(function (link) { return !link.gone; });
+                if (changed) await saveLinks();
+                return changed;
+            }).then(function (changed) {
+                if (!changed) return;
+                sync(function () {});
+                if (module._thornoteFilesChanged) module._thornoteFilesChanged();
+            }, function () {});
+        }
+        window.addEventListener('focus', function (event) {
+            if (links.length) refresh();
+        });
+        function sync(done, links) {
+            requests.push({done: done, links: !!links});
+            if (requests.length === 1) queue(persist);
+        }
+        function save(done) { sync(done, true); }
         async function installNotes() {
             var config = '/settings/settings.conf';
             var sessionPath = '/settings/session/session.conf';
@@ -108,8 +319,11 @@
                         fs.symlink(root + '/notes', '/notes');
                         fs.symlink(root + '/settings', '/settings');
                         await installNotes();
+                        try { links = ((await transact('readonly', function (store) { return store.get(root); })) || []).filter(function (link) { return exists(link.path); }); }
+                        catch (error) { links = []; }
                         module.storageRoot = root;
                         sync(done);
+                        if (links.length) refresh();
                     } catch (failure) { done(failure); }
                 });
             } catch (error) { done(error); }
@@ -127,7 +341,7 @@
                 name = window.prompt('Save document in this browser', name);
                 if (name === null) return null;
                 name = name.trim();
-                if (!name || name === '.' || name === '..' || /[\/\\\x00-\x1f\x7f]/.test(name)) {
+                if (!validName(name)) {
                     window.alert('Enter a filename without path separators.');
                     continue;
                 }
@@ -135,7 +349,58 @@
                 if (!exists(path) || window.confirm('Replace "' + name + '"?')) return path;
             }
         }
+        function pick(open, attach, noun, done) {
+            open().then(function (picked) {
+                queue(async function () {
+                    var paths = await attach(picked);
+                    await saveLinks();
+                    return paths;
+                }).then(function (paths) {
+                    sync(function (error) { done(error ? [] : paths, error ? 'Could not save ' + noun + ': ' + error : ''); });
+                }, function (error) { done([], 'Could not open ' + noun + ': ' + message(error)); });
+            }, function (error) { done([], error.name === 'AbortError' ? '' : 'Could not open ' + noun + ': ' + error.message); });
+        }
+        async function linked(handle, kind) {
+            for (var link of links)
+                if (link.kind === kind && await link.handle.isSameEntry(handle)) {
+                    link.handle = handle;
+                    await refreshLink(link);
+                    return link;
+                }
+            return null;
+        }
+        function chooseFolder(done) {
+            pick(function () { return window.showDirectoryPicker({id: 'thornote', mode: 'readwrite'}); }, async function (handle) {
+                var link = await linked(handle, 'directory');
+                if (!link) {
+                    fs.mkdirTree(root + '/folders');
+                    link = {path: uniquePath(root + '/folders', validName(handle.name) ? handle.name : 'Folder'), handle: handle, kind: 'directory', files: {}};
+                    fs.mkdirTree(link.path);
+                    links.push(link);
+                    await refreshLink(link);
+                }
+                return [link.path];
+            }, 'folder', done);
+        }
         function openFiles(done) {
+            if (window.showOpenFilePicker) return pick(function () { return window.showOpenFilePicker({multiple: true, types: [{description: 'Text', accept: {'text/plain': ['.txt', '.md']}}]}); }, async function (handles) {
+                var paths = [];
+                for (var handle of handles) {
+                    var link = await linked(handle, 'file');
+                    if (!link) {
+                        var file = await handle.getFile();
+                        checkFile(file);
+                        fs.mkdirTree(root + '/notes');
+                        link = {path: uniquePath(root + '/notes', file.name), handle: handle, kind: 'file', files: {}};
+                        fs.writeFile(link.path, new Uint8Array(await file.arrayBuffer()));
+                        fs.utime(link.path, file.lastModified, file.lastModified);
+                        link.files[''] = {modified: file.lastModified, mtime: modified(link.path)};
+                        links.push(link);
+                    }
+                    paths.push(link.path);
+                }
+                return paths;
+            }, 'files', done);
             var input = document.createElement('input');
             input.type = 'file';
             input.accept = '.txt,.md';
@@ -152,19 +417,13 @@
                 if (!files.length) return done([], '');
                 try {
                     var contents = await Promise.all(files.map(function (file) {
-                        if (!/\.(txt|md)$/i.test(file.name)) throw new Error('Unsupported file: ' + file.name);
-                        if (file.size > 16 * 1024 * 1024) throw new Error('File is too large: ' + file.name);
-                        if (!file.name || file.name === '.' || file.name === '..' || /[\/\\\x00-\x1f\x7f]/.test(file.name)) throw new Error('Invalid filename');
+                        checkFile(file);
                         return file.arrayBuffer();
                     }));
                     var directory = root + '/notes';
                     fs.mkdirTree(directory);
                     var paths = files.map(function (file, index) {
-                        var dot = file.name.lastIndexOf('.');
-                        var stem = dot > 0 ? file.name.slice(0, dot) : file.name;
-                        var extension = dot > 0 ? file.name.slice(dot) : '';
-                        var path = directory + '/' + file.name;
-                        for (var number = 2; exists(path); ++number) path = directory + '/' + stem + ' (' + number + ')' + extension;
+                        var path = uniquePath(directory, file.name);
                         fs.writeFile(path, new Uint8Array(contents[index]));
                         return path;
                     });
@@ -201,6 +460,6 @@
                 setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
             } catch (error) { window.alert('Could not export document: ' + error.message); }
         }
-        return {restore: restore, prepare: prepare, sync: sync, saveAs: saveAs, openFiles: openFiles, exportFile: exportFile};
+        return {restore: restore, prepare: prepare, sync: sync, save: save, saveAs: saveAs, openFiles: openFiles, chooseFolder: window.showDirectoryPicker ? chooseFolder : null, exportFile: exportFile};
     };
 })();

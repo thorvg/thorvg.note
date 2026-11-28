@@ -94,9 +94,10 @@
                         return 'recent-file "/notes/' + note.name + '"\n';
                     }).join('') + 'recent-directory "/notes"\n';
                 storage = window.ThorNoteStorage(Module, notes, settings, originalName(sample), theme, layout);
-                Module.onSyncStorage = storage.sync;
+                Module.onSyncStorage = storage.save;
                 Module.onSaveAs = storage.saveAs;
                 Module.onOpenFiles = storage.openFiles;
+                if (storage.chooseFolder) Module.onChooseFolder = storage.chooseFolder;
                 Module.onExport = storage.exportFile;
                 Module.addRunDependency('storage');
                 storage.restore(function (error) {

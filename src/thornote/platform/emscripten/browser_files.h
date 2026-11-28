@@ -8,6 +8,11 @@
 namespace tn
 {
 void browserOpenFiles(std::function<void(const char* const*, const char*)> complete);
+// Whether the page can link a disk folder, whose files it mirrors and writes back when storage syncs.
+bool browserFoldersAvailable();
+void browserChooseFolder(std::function<void(const char* const*, const char*)> complete);
+// Runs when the page brought changes from linked disk files into their mirrors.
+void browserFilesChanged(std::function<void()> changed);
 void browserSync(std::function<void(std::string)> complete);
 std::string browserSavePath(std::string_view suggested);
 void browserRestoreFile(storage::RecoverySnapshot& snapshot);

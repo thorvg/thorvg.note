@@ -73,7 +73,11 @@ void browserRestoreFile(storage::RecoverySnapshot& snapshot)
     if (snapshot.title == utf8(previous)) snapshot.title = utf8(snapshot.originalPath.filename());
 }
 
-void browserOpenFiles(std::function<void(const char* const*, const char*)> complete)
+namespace
+{
+std::function<void()> filesChanged;
+
+void choose(const char* hook, std::function<void(const char* const*, const char*)> complete)
 {
     auto callback = new std::function<void(const char* const*, const char*)>(std::move(complete));
     EM_ASM({
@@ -90,8 +94,30 @@ void browserOpenFiles(std::function<void(const char* const*, const char*)> compl
                 if (message) _free(message);
             }
         };
-        if (Module['onOpenFiles']) Module['onOpenFiles'](finish);
-        else finish([], 'Browser file import is unavailable'); }, callback);
+        var hook = Module[UTF8ToString($1)];
+        if (hook) hook(finish);
+        else finish([], 'Browser file import is unavailable'); }, callback, hook);
+}
+}  // namespace
+
+void browserOpenFiles(std::function<void(const char* const*, const char*)> complete)
+{
+    choose("onOpenFiles", std::move(complete));
+}
+
+bool browserFoldersAvailable()
+{
+    return EM_ASM_INT({ return !!Module['onChooseFolder']; });
+}
+
+void browserChooseFolder(std::function<void(const char* const*, const char*)> complete)
+{
+    choose("onChooseFolder", std::move(complete));
+}
+
+void browserFilesChanged(std::function<void()> changed)
+{
+    filesChanged = std::move(changed);
 }
 
 void browserSync(std::function<void(std::string)> complete)
@@ -129,3 +155,8 @@ void browserExport(std::string_view name, std::string_view text, storage::FileFo
         if (Module['onExport']) Module['onExport'](UTF8ToString($0, $1), HEAPU8.slice($2 >>> 0, ($2 >>> 0) + ($3 >>> 0))); }, name.data(), name.size(), bytes.data(), bytes.size());
 }
 }  // namespace tn
+
+extern "C" EMSCRIPTEN_KEEPALIVE void thornoteFilesChanged()
+{
+    if (tn::filesChanged) tn::filesChanged();
+}

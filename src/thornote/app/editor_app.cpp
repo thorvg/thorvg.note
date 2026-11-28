@@ -171,6 +171,10 @@ EditorApp::EditorApp(const std::function<void()>& wake, const storage::Path& set
             if (wake) wake();
         });
     };
+    browserFilesChanged([this, wake] {
+        refreshNoteFiles(true);
+        if (wake) wake();
+    });
     exportFile = [this](uint64_t id) {
         if (auto tab = workspace.find(id)) browserExport(utf8(suggestedSavePath(id).filename()), tab->document.text(), tab->format);
     };
