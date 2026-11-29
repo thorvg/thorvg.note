@@ -8,6 +8,15 @@ extern "C" {
 bool thornoteRecoveryStart(void*, const char*);
 char* thornoteRecoveryAdd(void*, const char*, const char*, const char*, unsigned, bool, const char*, size_t);
 void thornoteRecoverySubmit(void*, const char*);
+void thornoteFilesWatch();
+void thornoteSync(void*);
+bool thornoteConflicted(const char*);
+void thornoteResolveConflict(void*, const char*, bool);
+bool thornoteFoldersAvailable();
+void thornoteChooseFolder(void*);
+void thornoteOpenFiles(void*);
+char* thornoteSavePath(const char*, size_t);
+void thornoteExport(const char*, size_t, const char*, size_t);
 
 EMSCRIPTEN_KEEPALIVE bool thornoteRecoveryPrepared(void* callback)
 {
@@ -76,88 +85,47 @@ void browserRestoreFile(storage::RecoverySnapshot& snapshot)
 namespace
 {
 std::function<void()> filesChanged;
-
-void choose(const char* hook, std::function<void(const char* const*, const char*)> complete)
-{
-    auto callback = new std::function<void(const char* const*, const char*)>(std::move(complete));
-    EM_ASM({
-        var finish = function(paths, error) {
-            var names = paths.map(function(path) { return stringToNewUTF8(path); });
-            var list = _malloc((names.length + 1) * 4) >>> 0;
-            names.forEach(function(name, index) { HEAPU32[(list >>> 2) + index] = name; });
-            HEAPU32[(list >>> 2) + names.length] = 0;
-            var message = error ? stringToNewUTF8(String(error)) : 0;
-            try { _thornoteFilesOpened($0, list, message); }
-            finally {
-                names.forEach(function(name) { _free(name); });
-                _free(list);
-                if (message) _free(message);
-            }
-        };
-        var hook = Module[UTF8ToString($1)];
-        if (hook) hook(finish);
-        else finish([], 'Browser file import is unavailable'); }, callback, hook);
-}
 }  // namespace
 
 void browserOpenFiles(std::function<void(const char* const*, const char*)> complete)
 {
-    choose("onOpenFiles", std::move(complete));
+    thornoteOpenFiles(new std::function<void(const char* const*, const char*)>(std::move(complete)));
 }
 
 bool browserFoldersAvailable()
 {
-    return EM_ASM_INT({ return !!Module['onChooseFolder']; });
+    return thornoteFoldersAvailable();
 }
 
 void browserChooseFolder(std::function<void(const char* const*, const char*)> complete)
 {
-    choose("onChooseFolder", std::move(complete));
+    thornoteChooseFolder(new std::function<void(const char* const*, const char*)>(std::move(complete)));
 }
 
 void browserFilesChanged(std::function<void()> changed)
 {
     filesChanged = std::move(changed);
+    thornoteFilesWatch();
 }
 
 void browserSync(std::function<void(std::string)> complete)
 {
-    auto callback = new std::function<void(std::string)>(std::move(complete));
-    EM_ASM({
-        var finish = function(error) {
-            var message = error ? stringToNewUTF8(String(error)) : 0;
-            _thornoteStorageSynced($0, message);
-            if (message) _free(message);
-        };
-        if (Module['onSyncStorage']) Module['onSyncStorage'](finish);
-        else finish('Browser storage is unavailable'); }, callback);
+    thornoteSync(new std::function<void(std::string)>(std::move(complete)));
 }
 
 bool browserConflicted(const storage::Path& path)
 {
-    auto text = path.string();
-    return EM_ASM_INT({ return Module['onConflicted'] && Module['onConflicted'](UTF8ToString($0)) ? 1 : 0; }, text.c_str());
+    return thornoteConflicted(utf8(path).c_str());
 }
 
 void browserResolveConflict(const storage::Path& path, bool overwrite, std::function<void(std::string)> complete)
 {
-    auto text = path.string();
-    auto callback = new std::function<void(std::string)>(std::move(complete));
-    EM_ASM({
-        var finish = function(error) {
-            var message = error ? stringToNewUTF8(String(error)) : 0;
-            _thornoteStorageSynced($0, message);
-            if (message) _free(message);
-        };
-        if (Module['onResolveConflict']) Module['onResolveConflict'](UTF8ToString($1), !!$2, finish);
-        else finish(''); }, callback, text.c_str(), overwrite);
+    thornoteResolveConflict(new std::function<void(std::string)>(std::move(complete)), utf8(path).c_str(), overwrite);
 }
 
 std::string browserSavePath(std::string_view suggested)
 {
-    auto path = static_cast<char*>(EM_ASM_PTR({
-        var path = Module['onSaveAs'] ? Module['onSaveAs'](UTF8ToString($0, $1)) : null;
-        return path ? stringToNewUTF8(path) : 0; }, suggested.data(), suggested.size()));
+    auto path = thornoteSavePath(suggested.data(), suggested.size());
     std::string result = path ? path : "";
     std::free(path);
     return result;
@@ -171,8 +139,7 @@ void browserExport(std::string_view name, std::string_view text, storage::FileFo
         if (ch == '\n' && format.ending == storage::LineEnding::Crlf) bytes += '\r';
         bytes += ch == '\n' && format.ending == storage::LineEnding::Cr ? '\r' : ch;
     }
-    EM_ASM({
-        if (Module['onExport']) Module['onExport'](UTF8ToString($0, $1), HEAPU8.slice($2 >>> 0, ($2 >>> 0) + ($3 >>> 0))); }, name.data(), name.size(), bytes.data(), bytes.size());
+    thornoteExport(name.data(), name.size(), bytes.data(), bytes.size());
 }
 }  // namespace tn
 

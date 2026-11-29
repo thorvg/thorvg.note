@@ -94,13 +94,6 @@
                         return 'recent-file "/notes/' + note.name + '"\n';
                     }).join('') + 'recent-directory "/notes"\n';
                 storage = window.ThorNoteStorage(Module, notes, settings, originalName(sample), theme, layout);
-                Module.onSyncStorage = storage.save;
-                Module.onSaveAs = storage.saveAs;
-                Module.onOpenFiles = storage.openFiles;
-                if (storage.chooseFolder) Module.onChooseFolder = storage.chooseFolder;
-                Module.onConflicted = storage.conflicted;
-                Module.onResolveConflict = storage.resolve;
-                Module.onExport = storage.exportFile;
                 Module.addRunDependency('storage');
                 storage.restore(function (error) {
                     if (error) {
@@ -127,12 +120,8 @@
                 if (stage.dataset.state === 'failed') return;
                 // The window starts at its default size; a resize makes it adopt the canvas box.
                 window.dispatchEvent(new Event('resize'));
-                storage.sync(function (error) {
-                    if (error) return fail('Browser storage could not be initialized. Reload to retry.');
-                    if (stage.dataset.state === 'failed') return;
-                    stage.dataset.state = 'running';
-                    status.textContent = '';
-                });
+                stage.dataset.state = 'running';
+                status.textContent = '';
             }],
             onAbort: function (reason) { fail(typeof reason === 'string' ? reason : 'The app stopped unexpectedly'); }
         };
