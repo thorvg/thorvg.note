@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <ctime>
 #include <random>
 #include "internal.h"
 
@@ -310,7 +311,34 @@ Result<Path> trash(const Path& path, const DiskStamp& expected)
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
         return detail::moveToTrash(source.value, detail::Access::get(expected)->info);
 #else
-        return {{}, detail::failure(ErrorCode::Io, "the platform has no system trash")};
+        Path folder;
+        std::error_code ec;
+        for (auto parent = source.value.parent_path(); folder.empty() && !parent.empty(); parent = parent.parent_path()) {
+            if (std::filesystem::is_directory(parent / ".tnote/trash", ec)) folder = parent / ".tnote/trash";
+            if (parent == parent.root_path()) break;
+        }
+        if (folder.empty()) {
+            folder = source.value.parent_path() / ".tnote/trash";
+            if (!std::filesystem::create_directories(folder, ec) && ec) return {{}, detail::failure(ErrorCode::Io, "cannot create the trash folder", ec)};
+        }
+        auto target = folder / source.value.filename();
+        if (std::filesystem::exists(std::filesystem::symlink_status(target, ec))) {
+            auto now = std::time(nullptr);
+            std::tm local{};
+#if defined(_WIN32)
+            localtime_s(&local, &now);
+#else
+            localtime_r(&now, &local);
+#endif
+            char stamp[32];
+            std::strftime(stamp, sizeof(stamp), " %Y-%m-%d %H-%M-%S", &local);
+            auto name = source.value.stem();
+            name += stamp;
+            name += source.value.extension();
+            target = folder / name;
+        }
+        if (auto error = detail::changeName(source.value, target, detail::Access::get(expected)->info)) return {{}, error};
+        return {target, {}};
 #endif
     });
 }

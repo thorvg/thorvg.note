@@ -322,8 +322,9 @@ TEST_CASE_FIXTURE(ExistingFile, "trash")
 #endif
 #else
         CHECK_FALSE(trashAvailable());
-        CHECK(trashed.error.code == ErrorCode::Io);
-        CHECK_EQ(test::read(path), "original");
+        REQUIRE(trashed);
+        CHECK_FALSE(std::filesystem::exists(path));
+        CHECK_EQ(test::read(path.parent_path() / ".tnote/trash" / path.filename()), "original");
 #endif
     }
     SUBCASE("conflict")

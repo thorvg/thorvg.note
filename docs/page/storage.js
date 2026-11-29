@@ -69,7 +69,7 @@
             pending.forEach(function (entry) { entry.done(error ? String(error) : entry.links ? linkError : ''); });
         }
         function textFile(name) { return /\.(md|txt)$/i.test(name); }
-        function hidden(name) { return name.charAt(0) === '.' || name === 'node_modules'; }
+        function hidden(name, relative) { return relative === '' && name === '.tnote' ? false : name.charAt(0) === '.' || name === 'node_modules'; }
         function mirrorPath(link, relative) { return relative ? link.path + '/' + relative : link.path; }
         function modified(path) { return fs.stat(path).mtime.getTime(); }
         function uniquePath(directory, name) {
@@ -96,7 +96,7 @@
                 var names;
                 try { names = fs.readdir(directory); } catch (error) { return; }
                 names.forEach(function (name) {
-                    if (name === '.' || name === '..' || hidden(name)) return;
+                    if (name === '.' || name === '..' || hidden(name, relative)) return;
                     var child = relative ? relative + '/' + name : name;
                     try { fs.readdir(mirrorPath(link, child)); }
                     catch (error) {
@@ -170,11 +170,12 @@
                 link.gone = true;
                 return true;
             }
+            if (link.kind === 'directory') fs.mkdirTree(link.path + '/.tnote/trash');
             var local = mirrorFiles(link), disk = {}, changed = false, count = 0;
             if (link.kind === 'file') disk[''] = link.handle;
             else await (async function walk(directory, relative) {
                 for await (var entry of directory.values()) {
-                    if (hidden(entry.name) || count >= folderLimit) continue;
+                    if (hidden(entry.name, relative) || count >= folderLimit) continue;
                     var child = relative ? relative + '/' + entry.name : entry.name;
                     if (entry.kind === 'directory') await walk(entry, child);
                     else if (textFile(entry.name) && validName(entry.name)) {
@@ -375,7 +376,7 @@
                 if (!link) {
                     fs.mkdirTree(root + '/folders');
                     link = {path: uniquePath(root + '/folders', validName(handle.name) ? handle.name : 'Folder'), handle: handle, kind: 'directory', files: {}};
-                    fs.mkdirTree(link.path);
+                    fs.mkdirTree(link.path + '/.tnote/trash');
                     links.push(link);
                     await refreshLink(link);
                 }

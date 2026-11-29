@@ -59,6 +59,10 @@ Result<std::vector<DirectoryEntry>> list(const Path& directory, ListOptions opti
             return {{}, failure(error == std::errc::no_such_file_or_directory ? ErrorCode::NotFound : ErrorCode::Io, "cannot list directory: " + utf8(path), error)};
         for (; iterator != end; iterator.increment(error)) {
             if (error || (result.error = cancelled(control))) break;
+            if (options.skipHidden && iterator->path().filename().native().front() == '.') {
+                iterator.disable_recursion_pending();
+                continue;
+            }
             std::error_code statusError;
             if (!iterator->is_regular_file(statusError)) continue;
             auto file = iterator->path().lexically_normal();

@@ -487,7 +487,8 @@ Error remove(const Path& path, const DiskStamp& expected);
 /**
  * @brief Moves a regular file to the system trash after verifying its disk baseline.
  *
- * The file keeps its contents and can be restored from the trash.
+ * The file keeps its contents and can be restored from the trash. Where the platform has no system trash,
+ * the file moves into the ".tnote/trash" folder of its nearest parent folder that has one, or into a new one beside it.
  *
  * @param[in] path Regular file to discard. The final path component must name the file itself.
  * @param[in] expected Existing-file baseline from load(), save(), rename(), or move().
@@ -497,7 +498,7 @@ Error remove(const Path& path, const DiskStamp& expected);
  * @retval ErrorCode::Conflict If the file changed, was replaced or removed, or the baseline belongs to another path.
  * @retval ErrorCode::InvalidPath If the path is invalid or its final component is a symbolic link or another non-regular entry.
  * @retval ErrorCode::NotFound If the baseline has no existing file or the source disappears during resolution.
- * @retval ErrorCode::Io If inspecting the file fails, or neither the platform nor the file's volume has a trash.
+ * @retval ErrorCode::Io If inspecting the file fails, the file's volume has no trash, or the ".tnote/trash" folder cannot be created.
  *
  * @note The source is checked without locking. A concurrent change can arrive between verification and the move.
  *
@@ -550,6 +551,11 @@ struct ListOptions
      * @brief Keep only files whose complete content is supported UTF-8; names and extensions are not filters.
      */
     bool textOnly = false;
+
+    /**
+     * @brief Leave out entries whose names start with a dot, along with everything inside such folders.
+     */
+    bool skipHidden = false;
 };
 
 /**

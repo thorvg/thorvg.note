@@ -42,6 +42,29 @@ TEST_CASE("recursive_listing")
     CHECK_FALSE(listDirectory(directory.file("note.txt")));
 }
 
+TEST_CASE("hidden_entries_can_be_skipped")
+{
+    test::Directory directory;
+    test::write(directory.file("note.txt"), "Text");
+    test::write(directory.file(".hidden"), "Hidden");
+    std::filesystem::create_directories(directory.file(".trash/inner"));
+    test::write(directory.file(".trash/old.txt"), "Old");
+    test::write(directory.file(".trash/inner/older.txt"), "Older");
+    std::filesystem::create_directories(directory.file("nested"));
+    test::write(directory.file("nested/.draft.txt"), "Draft");
+    test::write(directory.file("nested/child.txt"), "Nested");
+
+    ListOptions options;
+    options.skipHidden = true;
+    auto result = listDirectory(directory.path, options);
+    REQUIRE(result);
+    std::set<Path> paths;
+    for (const auto& file : result.value)
+        paths.insert(file.path.lexically_relative(directory.path));
+    CHECK(paths == std::set<Path>({"note.txt", "nested/child.txt"}));
+    CHECK(listDirectory(directory.path).value.size() == 6);
+}
+
 TEST_CASE("listing_preserves_modification_time")
 {
     test::Directory directory;

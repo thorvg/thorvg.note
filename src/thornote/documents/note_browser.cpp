@@ -38,6 +38,7 @@ void NoteBrowser::show(const std::vector<storage::Path>& paths, bool force)
     if (!pending) entries.clear();
     storage::ListOptions options;
     options.textOnly = true;
+    options.skipHidden = true;
     for (const auto& path : folders)
         service.list(path, [this, version](auto result) {
         if (version != generation) return;
