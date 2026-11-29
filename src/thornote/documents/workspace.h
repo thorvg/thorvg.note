@@ -33,6 +33,8 @@ struct DocumentTab
     storage::DiskStamp stamp;
     std::string savedText;
     bool loading = false, saving = false, uncertain = false, configured = false, persistenceFailed = false;
+    // A save found the file changed on disk; overwrite() or reload() settles it.
+    bool conflicted = false;
     // Layouts holding the document, one bit each.
     uint8_t layouts = 0;
     mutable uint64_t checkedRevision = uint64_t(-1);
@@ -60,6 +62,10 @@ public:
     void restore(SessionDocument);
     bool save(uint64_t id);
     bool saveAs(uint64_t id, const storage::Path&);
+    // Saves over the file as it is on disk now, replacing changes made elsewhere.
+    bool overwrite(uint64_t id);
+    // Replaces the document with its file on disk, discarding unsaved changes.
+    bool reload(uint64_t id);
     // Writes a copy of the document to another file; the tab stays on its own file.
     bool saveCopy(uint64_t id, const storage::Path&);
     bool rename(uint64_t id, const storage::Path& filename);
@@ -82,11 +88,18 @@ public:
     std::function<void(const storage::Path&, bool saved)> fileAccessed;
     // A backend can defer save completion until its durable storage has synchronized.
     std::function<void(std::function<void(std::string)>)> persist;
+    // Whether a failed persist left the file in conflict with its copy elsewhere.
+    std::function<bool(const storage::Path&)> conflicted;
+    // Prepares a conflicted file for overwrite() or reload(), then reports any failure.
+    std::function<void(const storage::Path&, bool overwrite, std::function<void(std::string)>)> resolve;
     // Deleted files go to the trash; false removes them permanently.
     bool useTrash = true;
 
 private:
     void write(uint64_t id, const storage::Path&, storage::DiskStamp, std::string, storage::FileFormat);
+    // Writes over whatever the path holds when the write starts.
+    void replace(uint64_t id, const storage::Path&);
+    void load(uint64_t id);
     // Renames the file to target within its folder, or moves it into the target folder.
     bool relocate(uint64_t id, const storage::Path& target, bool rename);
     // Moves the selection off the document to the nearest one of the shown layout.

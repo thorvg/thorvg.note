@@ -67,6 +67,8 @@ public:
     bool settingsOpen() const { return app->settings.open; }
     tn::Preferences preferences() const { return app->preferences(); }
     void selectNoteFolder(const storage::Path& path) { app->selectNoteFolder(path); }
+    bool conflictPrompt() const { return app->prompt == EditorApp::Prompt::Conflict; }
+    std::array<ui::Rect, 3> promptButtons() const { return {app->promptSave, app->promptDiscard, app->promptCancel}; }
     void focusEditor() { app->focusEditor(true); }
     const std::string& extensionError() const { return app->inputExtensions.error(); }
     void useExtensions(const storage::Path& path) { app->inputExtensions.setDirectory(path); }
@@ -918,6 +920,41 @@ TEST_CASE_FIXTURE(EditorTest, "new_note_in_a_selected_folder_creates_its_file")
     app->setLayout(tn::Layout::Memo);
     REQUIRE(run("file.new"));
     CHECK(app->workspace.active()->path.empty());
+}
+
+TEST_CASE_FIXTURE(EditorTest, "save_conflict_offers_overwrite_reload_or_keep_editing")
+{
+    storage::test::Directory folder;
+    auto path = folder.path / "note.md";
+    storage::test::write(path, "disk");
+    auto id = app->workspace.open(path);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    activate(id);
+    auto& tab = *app->workspace.find(id);
+    auto conflict = [&](const char* outside, size_t button) {
+        storage::test::write(path, outside);
+        REQUIRE(tab.document.text("local"));
+        REQUIRE(run("file.save"));
+        REQUIRE(wait([&] { return !app->workspace.busy() && conflictPrompt(); }));
+        draw();
+        click(promptButtons()[button]);
+        REQUIRE(wait([&] { return !app->workspace.busy(); }));
+        CHECK_FALSE(conflictPrompt());
+    };
+
+    conflict("outside", 2);
+    CHECK(tab.document.text() == "local");
+    CHECK(tab.dirty());
+    CHECK(storage::test::read(path) == "outside");
+
+    conflict("changed again", 1);
+    CHECK(tab.document.text() == "changed again");
+    CHECK_FALSE(tab.dirty());
+
+    conflict("changed once more", 0);
+    CHECK(storage::test::read(path) == "local");
+    CHECK_FALSE(tab.dirty());
+    CHECK_FALSE(tab.conflicted);
 }
 
 TEST_CASE_FIXTURE(EditorTest, "only_the_shown_document_is_configured")

@@ -83,7 +83,8 @@ private:
         Close,
         Quit,
         Rename,
-        Delete
+        Delete,
+        Conflict
     };
     void registerCommands();
     void focusEditor(bool focus);

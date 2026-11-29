@@ -26,6 +26,7 @@ ThorNoteFileStat.prototype.ctime;
 /** @record */
 function ThorNoteFSPath() {}
 ThorNoteFSPath.prototype.exists;
+ThorNoteFSPath.prototype.path;
 
 /** @record */
 function ThorNoteFSOptions() {}

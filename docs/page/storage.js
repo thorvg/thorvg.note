@@ -30,7 +30,7 @@
                     var conflicts = [];
                     for (var relative of changed) {
                         var known = link.files[relative], disk = await diskFile(link, relative);
-                        if (disk && (!known || (disk.lastModified !== known.modified && known.conflict === undefined))) {
+                        if (disk && (!known || (disk.lastModified !== known.modified && !known.force))) {
                             link.files[relative] = Object.assign({}, known, {conflict: local[relative]});
                             conflicts.push(relative || linkName(link));
                             continue;
@@ -54,7 +54,7 @@
                     }
                     if (conflicts.length) {
                         await saveLinks();
-                        throw new Error('Changed on disk in "' + linkName(link) + '": ' + conflicts.join(', ') + '. Save again to replace it.');
+                        throw new Error('Changed on disk in "' + linkName(link) + '": ' + conflicts.join(', '));
                     }
                     wrote = true;
                 } catch (error) { errors.push(message(error)); }
@@ -160,6 +160,39 @@
                 })().then(refresh, function () {});
             }
             events.forEach(function (name) { document.addEventListener(name, grant, true); });
+        }
+        function locate(path) {
+            try { path = fs.analyzePath(path).path || path; } catch (error) {}
+            for (var link of links) {
+                if (path === link.path) return {link: link, relative: ''};
+                if (link.kind === 'directory' && path.startsWith(link.path + '/')) return {link: link, relative: path.slice(link.path.length + 1)};
+            }
+            return null;
+        }
+        function conflicted(path) {
+            var found = locate(path), known = found && found.link.files[found.relative];
+            return !!known && known.conflict !== undefined;
+        }
+        function resolve(path, overwrite, done) {
+            queue(async function () {
+                var found = locate(path);
+                if (!found) return;
+                var link = found.link, relative = found.relative;
+                if (overwrite) {
+                    link.files[relative] = Object.assign({}, link.files[relative], {force: true, conflict: undefined});
+                } else {
+                    if (!await permitted(link, false)) {
+                        reconnect();
+                        throw new Error('Click the page to allow reading "' + linkName(link) + '" from disk');
+                    }
+                    var file = await diskFile(link, relative), target = mirrorPath(link, relative);
+                    if (!file) throw new Error('The file was removed from disk');
+                    fs.writeFile(target, new Uint8Array(await file.arrayBuffer()));
+                    fs.utime(target, file.lastModified, file.lastModified);
+                    link.files[relative] = {modified: file.lastModified, mtime: modified(target)};
+                }
+                await saveLinks();
+            }).then(function () { sync(function (error) { done(error ? String(error) : ''); }); }, function (error) { done(message(error)); });
         }
         async function refreshLink(link) {
             if (!await permitted(link, false)) {
@@ -461,6 +494,6 @@
                 setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
             } catch (error) { window.alert('Could not export document: ' + error.message); }
         }
-        return {restore: restore, prepare: prepare, sync: sync, save: save, saveAs: saveAs, openFiles: openFiles, chooseFolder: window.showDirectoryPicker ? chooseFolder : null, exportFile: exportFile};
+        return {restore: restore, prepare: prepare, sync: sync, save: save, saveAs: saveAs, openFiles: openFiles, chooseFolder: window.showDirectoryPicker ? chooseFolder : null, conflicted: conflicted, resolve: resolve, exportFile: exportFile};
     };
 })();

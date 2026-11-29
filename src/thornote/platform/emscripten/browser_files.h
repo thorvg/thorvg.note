@@ -14,6 +14,10 @@ void browserChooseFolder(std::function<void(const char* const*, const char*)> co
 // Runs when the page brought changes from linked disk files into their mirrors.
 void browserFilesChanged(std::function<void()> changed);
 void browserSync(std::function<void(std::string)> complete);
+// Whether a save found the linked disk file changed since the page last read it.
+bool browserConflicted(const storage::Path&);
+// Settles a conflicted linked file: the next sync writes over the disk file, or the disk file replaces the mirror now.
+void browserResolveConflict(const storage::Path&, bool overwrite, std::function<void(std::string)> complete);
 std::string browserSavePath(std::string_view suggested);
 void browserRestoreFile(storage::RecoverySnapshot& snapshot);
 void browserExport(std::string_view name, std::string_view text, storage::FileFormat format);

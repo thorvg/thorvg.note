@@ -207,6 +207,7 @@ void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp
                            tab->uncertain = true;
                            error = "Save may have completed. Reopen the file before retrying: " + result.error.message;
                        } else error = "Save failed: " + displayPath(path) + ": " + result.error.message;
+                       tab->conflicted = result.error.code == storage::ErrorCode::Conflict;
                        return;
                    }
                    tab->path = key(path);
@@ -219,12 +220,13 @@ void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp
                        tab->persistenceFailed = !failure.empty();
                        if (!failure.empty()) {
                            error = "Save failed: " + failure;
+                           tab->conflicted = conflicted && conflicted(tab->path);
                            return;
                        }
                        tab->savedText = *snapshot;
                        tab->savedFormat = format;
                        tab->checkedRevision = uint64_t(-1);
-                       tab->uncertain = false;
+                       tab->uncertain = tab->conflicted = false;
                        message = "Saved " + tab->title;
                        if (fileAccessed) fileAccessed(key(tab->path), true);
                    };
@@ -259,22 +261,89 @@ bool Workspace::saveAs(uint64_t id, const storage::Path& path)
             return false;
         }
     }
+    // The native Save dialog confirms replacement; the writer still checks a disk baseline.
+    replace(id, path);
+    return true;
+}
+
+void Workspace::replace(uint64_t id, const storage::Path& path)
+{
+    auto tab = find(id);
     auto snapshot = tab->document.text();
     auto format = tab->format;
     error.clear();
     tab->saving = true;
-    // The native Save dialog confirms replacement; the writer still checks a disk baseline.
     files.open(path, {true, fileLimit}, [this, id, path = path, snapshot = std::move(snapshot), format](storage::Result<storage::LoadedFile> result) mutable {
         auto tab = find(id);
         if (!tab) return;
         if (!result) {
             tab->saving = false;
-            error = "Save As failed: " + result.error.message;
+            error = "Save failed: " + result.error.message;
             return;
         }
         write(id, path, std::move(result.value.stamp), std::move(snapshot), format);
     });
+}
+
+bool Workspace::overwrite(uint64_t id)
+{
+    auto tab = find(id);
+    if (!tab || tab->busy() || tab->path.empty()) return false;
+    tab->conflicted = false;
+    if (!resolve) {
+        replace(id, tab->path);
+        return true;
+    }
+    error.clear();
+    tab->saving = true;
+    resolve(tab->path, true, [this, id](std::string failure) {
+        auto tab = find(id);
+        if (!tab) return;
+        tab->saving = false;
+        if (!failure.empty()) error = "Save failed: " + failure;
+        else replace(id, tab->path);
+    });
     return true;
+}
+
+bool Workspace::reload(uint64_t id)
+{
+    auto tab = find(id);
+    if (!tab || tab->busy() || tab->path.empty()) return false;
+    error.clear();
+    tab->conflicted = false;
+    tab->loading = true;
+    if (!resolve) {
+        load(id);
+        return true;
+    }
+    resolve(tab->path, false, [this, id](std::string failure) {
+        auto tab = find(id);
+        if (!tab) return;
+        if (failure.empty()) return load(id);
+        tab->loading = false;
+        error = "Reload failed: " + failure;
+    });
+    return true;
+}
+
+void Workspace::load(uint64_t id)
+{
+    files.open(find(id)->path, {false, fileLimit}, [this, id](storage::Result<storage::LoadedFile> result) {
+        auto tab = find(id);
+        if (!tab) return;
+        tab->loading = false;
+        if (!result || !tab->document.text(result.value.text)) {
+            error = "Reload failed: " + displayPath(tab->path) + (result ? "" : ": " + result.error.message);
+            return;
+        }
+        tab->format = tab->savedFormat = result.value.format;
+        tab->stamp = std::move(result.value.stamp);
+        tab->savedText = tab->document.text();
+        tab->checkedRevision = uint64_t(-1);
+        tab->persistenceFailed = tab->uncertain = false;
+        message = "Reloaded " + tab->title;
+    });
 }
 
 bool Workspace::saveCopy(uint64_t id, const storage::Path& path)

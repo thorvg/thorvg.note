@@ -133,6 +133,26 @@ void browserSync(std::function<void(std::string)> complete)
         else finish('Browser storage is unavailable'); }, callback);
 }
 
+bool browserConflicted(const storage::Path& path)
+{
+    auto text = path.string();
+    return EM_ASM_INT({ return Module['onConflicted'] && Module['onConflicted'](UTF8ToString($0)) ? 1 : 0; }, text.c_str());
+}
+
+void browserResolveConflict(const storage::Path& path, bool overwrite, std::function<void(std::string)> complete)
+{
+    auto text = path.string();
+    auto callback = new std::function<void(std::string)>(std::move(complete));
+    EM_ASM({
+        var finish = function(error) {
+            var message = error ? stringToNewUTF8(String(error)) : 0;
+            _thornoteStorageSynced($0, message);
+            if (message) _free(message);
+        };
+        if (Module['onResolveConflict']) Module['onResolveConflict'](UTF8ToString($1), !!$2, finish);
+        else finish(''); }, callback, text.c_str(), overwrite);
+}
+
 std::string browserSavePath(std::string_view suggested)
 {
     auto path = static_cast<char*>(EM_ASM_PTR({

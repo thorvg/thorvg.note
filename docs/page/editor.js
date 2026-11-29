@@ -98,6 +98,8 @@
                 Module.onSaveAs = storage.saveAs;
                 Module.onOpenFiles = storage.openFiles;
                 if (storage.chooseFolder) Module.onChooseFolder = storage.chooseFolder;
+                Module.onConflicted = storage.conflicted;
+                Module.onResolveConflict = storage.resolve;
                 Module.onExport = storage.exportFile;
                 Module.addRunDependency('storage');
                 storage.restore(function (error) {
