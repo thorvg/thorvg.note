@@ -66,6 +66,7 @@ public:
     bool editorFocused() const { return app->editorFocus; }
     bool settingsOpen() const { return app->settings.open; }
     tn::Preferences preferences() const { return app->preferences(); }
+    void selectNoteFolder(const storage::Path& path) { app->selectNoteFolder(path); }
     void focusEditor() { app->focusEditor(true); }
     const std::string& extensionError() const { return app->inputExtensions.error(); }
     void useExtensions(const storage::Path& path) { app->inputExtensions.setDirectory(path); }
@@ -886,6 +887,37 @@ TEST_CASE("fractional_font_sizes_survive_loading_preferences")
     REQUIRE(decodePreferences("thornote-settings 1\nfont-size 0.125\ndark 1\n", decoded));
     CHECK(decoded.fontSize == 0.125f);
     CHECK(decoded.dark);
+}
+
+TEST_CASE_FIXTURE(EditorTest, "untitled_documents_reuse_the_lowest_free_number")
+{
+    auto& first = app->workspace.create();
+    auto& second = app->workspace.create();
+    app->workspace.create();
+    CHECK(first.title == "Untitled 1");
+    CHECK(second.title == "Untitled 2");
+    REQUIRE(app->workspace.close(second.id, true));
+    CHECK(app->workspace.create().title == "Untitled 2");
+    CHECK(app->workspace.create().title == "Untitled 4");
+}
+
+TEST_CASE_FIXTURE(EditorTest, "new_note_in_a_selected_folder_creates_its_file")
+{
+    storage::test::Directory folder;
+    storage::test::write(folder.path / "Untitled 1.md", "taken");
+    app->setLayout(tn::Layout::Note);
+    selectNoteFolder(folder.path);
+    draw();
+    REQUIRE(run("file.new"));
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    auto created = folder.path / "Untitled 2.md";
+    CHECK(std::filesystem::exists(created));
+    REQUIRE(app->workspace.active());
+    CHECK(app->workspace.active()->path == created.lexically_normal());
+
+    app->setLayout(tn::Layout::Memo);
+    REQUIRE(run("file.new"));
+    CHECK(app->workspace.active()->path.empty());
 }
 
 TEST_CASE_FIXTURE(EditorTest, "only_the_shown_document_is_configured")

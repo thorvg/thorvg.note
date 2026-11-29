@@ -433,7 +433,17 @@ void EditorApp::registerCommands()
         if (composition == Layout::Note) {
             noteSearch = {};
             if (collection == "favorites") favorites.insert(tab.id);
-            else if (collection != "all") collection = "unsaved";
+            else if (collection.compare(0, 7, "folder:") == 0) {
+                auto untitled = [this](const storage::Path& folder) {
+                    for (unsigned number = 1;; ++number) {
+                        auto path = folder / utf8Path("Untitled " + std::to_string(number) + ".md");
+                        std::error_code error;
+                        auto open = std::any_of(workspace.documents().begin(), workspace.documents().end(), [&](const auto& document) { return document->path == path; });
+                        if (!open && !std::filesystem::exists(std::filesystem::symlink_status(path, error))) return path;
+                    }
+                };
+                workspace.saveAs(tab.id, untitled(utf8Path(collection.substr(7))));
+            } else if (collection != "all") collection = "unsaved";
             if (collection == "all") noteFileScroll = 0;
         }
         focusEditor(true);
@@ -650,7 +660,7 @@ storage::Path EditorApp::suggestedSavePath(uint64_t id) const
     }
     auto last = name.find_last_not_of(" .");
     name.resize(last == std::string::npos ? 0 : last + 1);
-    if (name.empty()) name = "Untitled " + std::to_string(id);
+    if (name.empty()) name = tab->title;
     auto extension = tab->path.empty() ? std::string(".txt") : utf8(tab->path.extension());
     if (name.size() < extension.size() || name.compare(name.size() - extension.size(), extension.size(), extension) != 0) name += extension;
     return tab->path.empty() ? utf8Path(name) : tab->path.parent_path() / utf8Path(name);

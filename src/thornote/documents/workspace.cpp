@@ -49,7 +49,12 @@ std::string DocumentTab::label(bool preferContent) const
 DocumentTab& Workspace::create()
 {
     auto id = nextId++;
-    tabs.push_back(std::make_unique<DocumentTab>(id, "Untitled " + std::to_string(id)));
+    std::string title;
+    for (unsigned number = 1; title.empty(); ++number) {
+        title = "Untitled " + std::to_string(number);
+        if (std::any_of(tabs.begin(), tabs.end(), [&](const auto& tab) { return tab->title == title; })) title.clear();
+    }
+    tabs.push_back(std::make_unique<DocumentTab>(id, std::move(title)));
     tabs.back()->layouts = 1 << size_t(layout);
     selected = id;
     pendingSelection = 0;
