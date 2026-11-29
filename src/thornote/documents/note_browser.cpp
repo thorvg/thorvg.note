@@ -39,13 +39,17 @@ void NoteBrowser::show(const std::vector<storage::Path>& paths, bool force)
     storage::ListOptions options;
     options.textOnly = true;
     options.skipHidden = true;
-    for (const auto& path : folders)
-        service.list(path, [this, version](auto result) {
+    auto collect = [this, version](auto result) {
         if (version != generation) return;
         --pending;
         if (result) incoming.insert(incoming.end(), std::make_move_iterator(result.value.begin()), std::make_move_iterator(result.value.end()));
         else if (message.empty()) message = result.error.message;
-        if (!pending) { entries = std::move(incoming); needsSort = true; } }, options);
+        if (pending) return;
+        entries = std::move(incoming);
+        needsSort = true;
+    };
+    for (const auto& path : folders)
+        service.list(path, collect, options);
 }
 
 bool NoteBrowser::poll()
