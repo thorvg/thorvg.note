@@ -599,9 +599,9 @@ struct Entrance
 /** @brief How a layer presents its drawing and brings it into view. */
 struct LayerOptions
 {
-    float x = 0, y = 0;  ///< Offset of the drawing.
-    float opacity = 1;   ///< Opacity from 0 to 1.
-    Entrance enter;      ///< Entrance the layer makes with its group.
+    float x = 0, y = 0;   ///< Offset of the drawing.
+    float opacity = 1;    ///< Opacity from 0 to 1.
+    Entrance enter = {};  ///< Entrance the layer makes with its group.
 };
 
 constexpr ControlFlag operator|(ControlFlag a, ControlFlag b)
@@ -1215,7 +1215,7 @@ public:
     void scroll(std::string_view id, Rect bounds, T& offset, T limit, ScrollOptions options = {})
     {
         offset = std::clamp(offset, T(0), std::max(T(0), limit));
-        control(id, bounds, [this, &offset, limit, options](const Event& event) {
+        control(id, bounds, [&, limit, options](const Event& event) {
             if (event.type != EventType::Scroll) return;
             float delta = options.horizontal ? (std::abs(event.x) > std::abs(event.y) ? event.x : -event.y) : -event.y;
             if constexpr (std::is_integral_v<T>) {
@@ -1462,7 +1462,7 @@ enum class ButtonStyle
 struct ButtonOptions
 {
     ButtonStyle style = ButtonStyle::Default;
-    std::string_view icon;  ///< Built-in or user icon name; empty draws a label only.
+    std::string_view icon = {};  ///< Built-in or user icon name; empty draws a label only.
     bool enabled = true;
     bool active = false;  ///< Draws the selected treatment, such as an open menu or a checked toggle.
     Appearance appearance = {};
@@ -1959,7 +1959,7 @@ struct MenuItem
  */
 struct MenuDefinition
 {
-    std::string id, title;
+    std::string id = {}, title = {};
     std::vector<MenuItem> items;
     bool compact = false;
 };

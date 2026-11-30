@@ -127,7 +127,7 @@ struct EditBatch
     /**
      * @brief Selection to restore after a successful batch through EditSession.
      */
-    std::optional<Selection> selection;
+    std::optional<Selection> selection = {};
 };
 
 /**

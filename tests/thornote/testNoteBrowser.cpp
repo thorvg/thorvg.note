@@ -128,7 +128,7 @@ TEST_CASE("hidden_files_join_the_listing_once_shown")
 
 TEST_CASE("preview_row_heights_update_scroll_geometry")
 {
-    std::vector<storage::DirectoryEntry> files{{"first.md", {}}, {"second.md", {}}, {"third.md", {}}};
+    std::vector<storage::DirectoryEntry> files{{"first.md", {}, {}}, {"second.md", {}, {}}, {"third.md", {}, {}}};
     tn::NoteFileList list;
     REQUIRE(list.update(files, 1, {}));
     REQUIRE(list.rows().size() == 4);
