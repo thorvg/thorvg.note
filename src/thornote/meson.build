@@ -22,6 +22,7 @@ if target_platform == 'emscripten'
     'CMAKE_C_FLAGS_RELEASE': '-Os -DNDEBUG',
   })
   sdl_options.set_install(false)
+  sdl_options.set_override_option('warning_level', '0')
   sdl = cmake.subproject('sdl3', options: sdl_options)
   sdl_dep = sdl.dependency('SDL3-static')
 else
@@ -101,6 +102,8 @@ if target_platform == 'emscripten'
     # A thread started later waits for the page to yield, so every thread starts with the page:
     # one per core but one for ThorVG and up to four task workers.
     thornote_link_args += '-sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency+3'
+    # Growth with threads slows heap access from JavaScript; this build accepts that to keep the heap growable.
+    thornote_link_args += '-Wno-pthreads-mem-growth'
   endif
   thornote_link_depends += files('data/layouts/titlebar.lua', 'data/layouts/workspace.lua')
   thornote_link_depends += files('data/themes/light.lua', 'data/themes/dark.lua')

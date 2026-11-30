@@ -5,7 +5,6 @@ project(
   meson_version: '>=1.2',
   default_options: [
     'buildtype=debugoptimized',
-    'b_sanitize=none',
     'werror=false',
     'optimization=3',
     'cpp_std=c++20',
@@ -41,6 +40,7 @@ if target_platform == 'emscripten'
       'threads=' + threads.to_string(),
       'extra=',
       'static=true',
+      'warning_level=0',
     ],
   )
   # The module headers are installed with ThorVG but missing from its subproject dependency.
@@ -50,6 +50,13 @@ if target_platform == 'emscripten'
   )
 else
   thorvg_dep = dependency('thorvg-1', version: '>=1.2.0')
+endif
+if target_platform == 'macos'
+  # Shared dependencies and the C++ runtime reach a link line twice, which the linker would report on every link.
+  add_project_link_arguments(
+    meson.get_compiler('cpp').get_supported_link_arguments('-Wl,-no_warn_duplicate_libraries'),
+    language: ['cpp', 'objcpp'],
+  )
 endif
 subdir('src')
 if target_platform != 'emscripten'
