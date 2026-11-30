@@ -773,13 +773,25 @@ void EditorApp::finishFilePrompt()
         std::erase(recent.files, before);
         noteBrowser.fileAccessed(before, true);
         refreshNoteFiles();
-        if (workspace.find(id)) {
-            waitingSave = true;
-            return;
-        }
-        favorites.erase(id);
+        if (workspace.find(id)) waitingSave = true;
+        else finishDelete(id);
+        return;
     }
     cancelPrompt();
+}
+
+void EditorApp::finishDelete(uint64_t id)
+{
+    favorites.erase(id);
+    if (storage::trashAvailable() || workspace.trashed.empty()) {
+        cancelPrompt();
+        return;
+    }
+    auto root = recent.rootDirectory(workspace.trashed);
+    trashedLocation = displayPath(root.empty() ? workspace.trashed : workspace.trashed.lexically_relative(root.parent_path()));
+    prompt = Prompt::Trashed;
+    waitingSave = false;
+    context.focus("prompt/confirm");
 }
 
 void EditorApp::requestQuit()
@@ -852,8 +864,8 @@ bool EditorApp::update()
     if (waitingSave) {
         auto tab = workspace.find(promptTarget);
         if (prompt == Prompt::Delete && (!tab || !tab->busy())) {
-            if (!tab) favorites.erase(promptTarget);
-            cancelPrompt();
+            if (tab) cancelPrompt();
+            else finishDelete(promptTarget);
             changed = true;
         } else if (tab && !tab->busy()) {
             waitingSave = false;
@@ -899,26 +911,37 @@ int EditorApp::delay() const
 void EditorApp::drawPrompt(ui::Rect viewport)
 {
     auto tab = workspace.find(promptTarget);
-    if (!tab) {
+    auto trashed = prompt == Prompt::Trashed;
+    if (!tab && !trashed) {
         cancelPrompt();
         return;
     }
     auto renaming = prompt == Prompt::Rename;
     auto deleting = prompt == Prompt::Delete;
     auto conflict = prompt == Prompt::Conflict;
-    context.modal(renaming ? "prompt/name" : deleting || conflict ? "prompt/cancel"
-                                                                  : "prompt/save",
+    context.modal(renaming ? "prompt/name" : trashed ? "prompt/confirm"
+                      : deleting || conflict         ? "prompt/cancel"
+                                                     : "prompt/save",
                   [this] { if (!waitingSave && !dialog) cancelPrompt(); });
     context.rect(viewport, {0, 0, 0, 150});
     context.control("prompt/backdrop", viewport, {}, true, ui::ControlFlag::None);
-    auto panelWidth = renaming || deleting ? std::min(540.0f, viewport.w - 16) : 540.0f;
+    auto panelWidth = renaming || deleting || trashed ? std::min(540.0f, viewport.w - 16) : 540.0f;
     ui::Rect panel{(viewport.w - panelWidth) / 2, (viewport.h - 200) / 2, panelWidth, 200};
     context.rect(panel, theme.surface, theme.radius, theme.border);
+    if (trashed) {
+        auto contentWidth = panel.w - 44;
+        context.text({panel.x + 22, panel.y + 16, contentWidth, 28}, "Moved to Trash", theme.text, 16, true);
+        context.text({panel.x + 22, panel.y + 45, contentWidth, 22}, context.elideText(trashedLocation, contentWidth, 12), theme.muted, 12);
+        context.text({panel.x + 22, panel.y + 69, contentWidth, 26}, context.elideText("Turn on Show hidden files and folders in Settings to list it.", contentWidth, 12), theme.muted, 12);
+        auto buttonWidth = std::min(150.0f, contentWidth);
+        ui::button(context, "prompt/confirm", {panel.x + panel.w - 22 - buttonWidth, panel.y + 145, buttonWidth, 34}, "OK", [this] { cancelPrompt(); }, {.style = ui::ButtonStyle::Primary});
+        return;
+    }
     if (renaming || deleting) {
         auto contentWidth = panel.w - 44;
         auto heading = renaming ? "Rename file" : (workspace.useTrash ? "Move file to Trash?" : "Permanently delete file?");
         context.text({panel.x + 22, panel.y + 16, contentWidth, 28}, heading, deleting ? theme.danger : theme.text, 16, true);
-        context.text({panel.x + 22, panel.y + 45, contentWidth, 22}, context.elideText(displayPath(tab->path), contentWidth, 12), theme.muted, 12);
+        context.text({panel.x + 22, panel.y + 45, contentWidth, 22}, context.elideText(displayPath(tab->path.parent_path().filename() / tab->path.filename()), contentWidth, 12), theme.muted, 12);
         auto enabled = !waitingSave && !workspace.busy();
         if (renaming) {
             ui::textField(context, "prompt/name", {panel.x + 22, panel.y + 69, contentWidth, 32}, renameInput, "New filename", enabled, [this](ui::Key key) {

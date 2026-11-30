@@ -420,12 +420,16 @@ bool Workspace::remove(uint64_t id)
 {
     auto tab = find(id);
     if (!tab || busy() || !tab->stamp.exists() || tab->uncertain || tab->persistenceFailed) return false;
-    if (auto failure = useTrash ? storage::trash(tab->path, tab->stamp).error : storage::remove(tab->path, tab->stamp)) {
-        error = "Delete failed: " + failure.message;
+    storage::Result<storage::Path> removed;
+    if (useTrash) removed = storage::trash(tab->path, tab->stamp);
+    else removed.error = storage::remove(tab->path, tab->stamp);
+    if (removed.error) {
+        error = "Delete failed: " + removed.error.message;
         return false;
     }
     error.clear();
-    auto complete = [this, id, trashed = useTrash](const std::string& failure) {
+    trashed = std::move(removed.value);
+    auto complete = [this, id, trash = useTrash](const std::string& failure) {
         auto tab = find(id);
         tab->saving = false;
         if (!failure.empty()) {
@@ -433,7 +437,7 @@ bool Workspace::remove(uint64_t id)
             error = "File removed, but storage could not be synchronized: " + failure;
             return;
         }
-        message = trashed ? "Moved " + tab->title + " to Trash" : "Deleted " + tab->title;
+        message = trash ? "Moved " + tab->title + " to Trash" : "Deleted " + tab->title;
         erase(id);
     };
     if (persist) {

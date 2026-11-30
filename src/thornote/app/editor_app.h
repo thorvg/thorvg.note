@@ -84,7 +84,8 @@ private:
         Quit,
         Rename,
         Delete,
-        Conflict
+        Conflict,
+        Trashed
     };
     void registerCommands();
     void focusEditor(bool focus);
@@ -101,6 +102,8 @@ private:
     void finishPrompt(bool discard);
     void requestFilePrompt(Prompt);
     void finishFilePrompt();
+    // Tells where the deleted file went when the trash is a folder beside it, or closes the prompt.
+    void finishDelete(uint64_t id);
     void cancelPrompt();
     void applyAppearance();
     void applyEditorOptions();
@@ -232,6 +235,7 @@ private:
     ui::Rect editorBounds{}, sidebarBounds{}, searchBounds{}, menuButton{};
     ui::Rect promptSave{}, promptDiscard{}, promptCancel{};
     ui::TextInput renameInput;
+    std::string trashedLocation;
     float width = 0, height = 0, pointerX = -1, pointerY = -1;
     Layout composition = Layout::Memo;
     std::array<LayoutState, layoutCount> layouts = defaultLayouts;

@@ -94,6 +94,8 @@ public:
     std::function<void(const storage::Path&, bool overwrite, std::function<void(std::string)>)> resolve;
     // Deleted files go to the trash; false removes them permanently.
     bool useTrash = true;
+    // Where remove() put the last file it deleted; empty when the file was removed permanently.
+    storage::Path trashed;
 
 private:
     void write(uint64_t id, const storage::Path&, storage::DiskStamp, std::string, storage::FileFormat);

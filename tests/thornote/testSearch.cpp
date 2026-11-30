@@ -1130,6 +1130,7 @@ TEST_CASE_FIXTURE(EditorTest, "file_commands_keep_the_buffer_on_rename_and_confi
     key(Key::Enter);
     CHECK_FALSE(std::filesystem::exists(destination));
     CHECK_FALSE(app->workspace.find(id));
+    CHECK(app->workspace.trashed.empty());
 }
 
 TEST_CASE_FIXTURE(EditorTest, "memo_title_bar_drags_above_its_row")
