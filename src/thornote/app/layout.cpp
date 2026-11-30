@@ -269,7 +269,12 @@ void EditorApp::drawStatus(ui::Rect r)
     if (error.empty()) error = themeProfiles.error(dark);
     if (error.empty()) error = inputExtensions.error();
     if (error.empty()) error = layoutScript.error();
-    drawStatusBar(context, r, error, settings.active, tab);
+#ifdef __EMSCRIPTEN__
+    auto saved = tab && browserLinked(tab->path) && !browserConflicted(tab->path) ? "Saved to disk" : "Saved in browser";
+#else
+    auto saved = "Saved";
+#endif
+    drawStatusBar(context, r, error, settings.active, tab, saved);
 }
 
 void EditorApp::drawEditor(ui::Rect r)

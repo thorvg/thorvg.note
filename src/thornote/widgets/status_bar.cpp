@@ -24,7 +24,7 @@ void echo(std::string_view, bool) {}
 #endif
 }  // namespace
 
-void drawStatusBar(ui::Context& context, ui::Rect r, std::string_view error, bool settings, DocumentTab* tab)
+void drawStatusBar(ui::Context& context, ui::Rect r, std::string_view error, bool settings, DocumentTab* tab, std::string_view saved)
 {
     const auto& theme = context.theme();
     context.rect(r, theme.surface);
@@ -48,18 +48,20 @@ void drawStatusBar(ui::Context& context, ui::Rect r, std::string_view error, boo
     size_t column = 1;
     for (auto pos = tab->document.lineStart(line); pos < caret; pos = tab->document.next(pos))
         ++column;
-    const char* eol = tab->format.ending == storage::LineEnding::Lf ? "LF" : tab->format.ending == storage::LineEnding::Crlf ? "CRLF"
-        : tab->format.ending == storage::LineEnding::Cr                                                                      ? "CR"
-                                                                                                                             : "Mixed EOL";
-#ifdef __EMSCRIPTEN__
-    constexpr auto savedLabel = "Saved in browser";
-#else
-    constexpr auto savedLabel = "Saved";
-#endif
-    std::string state = tab->loading ? "Opening…" : tab->saving ? "Saving…"
-        : tab->dirty()                                          ? "Modified"
-        : tab->stamp.exists()                                   ? savedLabel
-                                                                : "Not saved";
+    auto eol = [&] {
+        switch (tab->format.ending) {
+            case storage::LineEnding::Lf: return "LF";
+            case storage::LineEnding::Crlf: return "CRLF";
+            case storage::LineEnding::Cr: return "CR";
+            default: return "Mixed EOL";
+        }
+    }();
+    auto state = [&]() -> std::string {
+        if (tab->loading) return "Opening…";
+        if (tab->saving) return "Saving…";
+        if (tab->dirty()) return "Modified";
+        return tab->stamp.exists() ? std::string(saved) : "Not saved";
+    }();
     if (!tab->editor.inputState().status.empty()) state = tab->editor.inputState().status + " · " + state;
     tab->widgets.update(tab->document);
     if (tab->widgets.total) {
