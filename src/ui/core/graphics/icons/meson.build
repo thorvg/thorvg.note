@@ -3,6 +3,7 @@ icon_assets = [
   'command', 'close', 'new', 'save', 'settings', 'menu', 'sidebar',
   'properties', 'chevron-left', 'plus', 'minus', 'dirty', 'line-numbers',
   'window-minimize', 'window-maximize', 'window-restore', 'window-fullscreen',
+  'globe',
 ]
 icon_rows = []
 foreach name : icon_assets

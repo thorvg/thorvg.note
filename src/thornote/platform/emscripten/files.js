@@ -398,7 +398,7 @@ addToLibrary({
         }).then(function () {
             if (links.length) refresh();
         });
-        return thornoteLinks.state = {sync: sync, conflicted: conflicted, resolve: resolve, chooseFolder: chooseFolder, openFiles: openFiles, savePath: savePath};
+        return thornoteLinks.state = {sync: sync, locate: locate, conflicted: conflicted, resolve: resolve, chooseFolder: chooseFolder, openFiles: openFiles, savePath: savePath};
     },
 
     thornoteFilesWatch__deps: ['$thornoteLinks'],
@@ -417,6 +417,12 @@ addToLibrary({
     thornoteConflicted: function (path) {
         var links = thornoteLinks();
         return !!links && links.conflicted(UTF8ToString(path));
+    },
+
+    thornoteLinked__deps: ['$thornoteLinks', '$UTF8ToString'],
+    thornoteLinked: function (path) {
+        var links = thornoteLinks();
+        return !!links && !!links.locate(UTF8ToString(path));
     },
 
     thornoteResolveConflict__deps: ['$thornoteLinks', '$thornoteSynced', '$UTF8ToString'],

@@ -11,6 +11,8 @@ void browserOpenFiles(std::function<void(const char* const*, const char*)> compl
 // Whether the page can link a disk folder, whose files it mirrors and writes back when storage syncs.
 bool browserFoldersAvailable();
 void browserChooseFolder(std::function<void(const char* const*, const char*)> complete);
+// Whether the path is a linked disk file or folder, or lies inside a linked folder.
+bool browserLinked(const storage::Path&);
 // Starts watching linked disk files; changed runs when their changes reach the mirrors.
 void browserFilesChanged(std::function<void()> changed);
 void browserSync(std::function<void(std::string)> complete);

@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#ifdef __EMSCRIPTEN__
+#include <thornote/platform/emscripten/browser_files.h>
+#endif
 
 namespace tn
 {
@@ -98,7 +101,12 @@ void EditorApp::drawCollections(ui::Rect r)
             if ((skipImported && isImported(path)) || index++ < offset) continue;
             if (items.size() == count) break;
             auto name = displayName(path);
-            items.push_back({utf8(path), name.empty() ? displayPath(path) : name, {}, "folder", 0, !dialog});
+#ifdef __EMSCRIPTEN__
+            auto icon = browserLinked(path) ? "folder" : "globe";
+#else
+            auto icon = "folder";
+#endif
+            items.push_back({utf8(path), name.empty() ? displayPath(path) : name, {}, icon, 0, !dialog});
         }
         ui::list(context, id, body, items, selected, state, [this](const std::string& path) { selectNoteFolder(utf8Path(path)); }, 36, [this](const std::string& path, ui::Rect anchor) {
             if (dialog || palette || prompt != Prompt::None || !layoutScript.menu("folder-menu")) return;
