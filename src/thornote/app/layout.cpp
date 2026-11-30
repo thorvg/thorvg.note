@@ -186,30 +186,33 @@ void EditorApp::drawDocuments(ui::Rect r, bool notes)
     }
     revealDocument = false;
     context.scroll("documents/scroll", body, documentScroll, std::max(0.0f, total - body.h), {.step = 60});
+    auto group = notes ? "documents/" + collection : std::string();
     context.clip(body, [&] {
         for (size_t i = 0; i < documents.size(); ++i) {
             if (rows[i].top + rows[i].height <= documentScroll) continue;
             if (rows[i].top >= documentScroll + body.h) break;
-            auto tab = documents[i];
-            auto id = tab->id;
-            ui::Rect row{body.x, body.y + rows[i].top - documentScroll, body.w, rows[i].height - 4};
-            auto state = context.control("documents/" + std::to_string(id), row, [this, id, notes](const ui::Event& e) {
-                if (notes && e.type == ui::EventType::ContextMenu) openNoteMenu(id, {e.x, e.y, 1, 1});
-                else if (e.activated()) activateDocument(id);
+            context.layer({.enter = {.group = group}}, [&] {
+                auto tab = documents[i];
+                auto id = tab->id;
+                ui::Rect row{body.x, body.y + rows[i].top - documentScroll, body.w, rows[i].height - 4};
+                auto state = context.control("documents/" + std::to_string(id), row, [this, id, notes](const ui::Event& e) {
+                    if (notes && e.type == ui::EventType::ContextMenu) openNoteMenu(id, {e.x, e.y, 1, 1});
+                    else if (e.activated()) activateDocument(id);
+                });
+                bool selected = tab == workspace.active();
+                if (selected || state.hovered) context.rect(row, selected ? theme.selection : theme.raised, 6);
+                bool favorite = notes && favorites.count(id);
+                auto title = context.elideText(tab->displayTitle(notes), row.w - (tab->dirty() ? 44 : 20) - (favorite ? 20 : 0), 12, selected || notes);
+                context.text({row.x + 10, row.y + 5, row.w - 20, 24}, title, theme.text, 12, selected || notes);
+                for (size_t line = 0; line < rows[i].lines.size(); ++line)
+                    if (!rows[i].lines[line].empty()) context.text({row.x + 10, row.y + 29 + line * 16, row.w - 20, 16}, rows[i].lines[line], theme.muted, 10);
+                if (tab->dirty()) context.icon("documents/" + std::to_string(id) + "/dirty", {row.x + 14 + context.textWidth(title, 12, selected || notes), row.y + 5, 20, 24}, "dirty", theme.muted,
+                                               {.hovered = state.hovered});
+                if (favorite) context.icon("documents/" + std::to_string(id) + "/favorite", {row.x + row.w - 22, row.y + 10, 14, 14}, "star", theme.accent,
+                                           {state.hovered, state.pressed, true, true, state.focused});
+                // The ring extends outward by 3px; keep its stroke inside the list clip.
+                if (state.focused) context.focusRing(row.inset(4));
             });
-            bool selected = tab == workspace.active();
-            if (selected || state.hovered) context.rect(row, selected ? theme.selection : theme.raised, 6);
-            bool favorite = notes && favorites.count(id);
-            auto title = context.elideText(tab->displayTitle(notes), row.w - (tab->dirty() ? 44 : 20) - (favorite ? 20 : 0), 12, selected || notes);
-            context.text({row.x + 10, row.y + 5, row.w - 20, 24}, title, theme.text, 12, selected || notes);
-            for (size_t line = 0; line < rows[i].lines.size(); ++line)
-                if (!rows[i].lines[line].empty()) context.text({row.x + 10, row.y + 29 + line * 16, row.w - 20, 16}, rows[i].lines[line], theme.muted, 10);
-            if (tab->dirty()) context.icon("documents/" + std::to_string(id) + "/dirty", {row.x + 14 + context.textWidth(title, 12, selected || notes), row.y + 5, 20, 24}, "dirty", theme.muted,
-                                           {.hovered = state.hovered});
-            if (favorite) context.icon("documents/" + std::to_string(id) + "/favorite", {row.x + row.w - 22, row.y + 10, 14, 14}, "star", theme.accent,
-                                       {state.hovered, state.pressed, true, true, state.focused});
-            // The ring extends outward by 3px; keep its stroke inside the list clip.
-            if (state.focused) context.focusRing(row.inset(4));
         }
     });
     if (documents.empty()) context.text(body.inset(12), notes ? "No matching notes" : "No open documents", theme.muted, 12, false, ui::Align::Center);

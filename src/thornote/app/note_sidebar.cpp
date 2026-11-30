@@ -172,59 +172,64 @@ void EditorApp::drawNoteFiles(ui::Rect r)
     }
     float limit = std::max(0.0f, draftHeight + noteFiles.height() - body.h);
     context.scroll("note-files/scroll", body, noteFileScroll, limit, {.step = 60, .enabled = !dialog});
+    auto group = "note-files/" + collection;
     context.clip(body, [&] {
-        if (!drafts.empty()) groupHeader({body.x, body.y - noteFileScroll, body.w, 24}, "Unsaved");
+        if (!drafts.empty()) context.layer({.enter = {.group = "note-drafts"}}, [&] { groupHeader({body.x, body.y - noteFileScroll, body.w, 24}, "Unsaved"); });
         for (const auto& draft : drafts) {
             if (draft.top + draft.height <= noteFileScroll) continue;
             if (draft.top >= noteFileScroll + body.h) break;
-            auto* tab = draft.tab;
-            auto key = "note-drafts/" + std::to_string(tab->id);
-            ui::Rect row{body.x, body.y + draft.top - noteFileScroll, body.w, draft.height - 4};
-            auto state = context.control(key, row, [this, id = tab->id](const ui::Event& event) {
-                if (event.type == ui::EventType::ContextMenu) openNoteMenu(id, {event.x, event.y, 1, 1});
-                else if (event.activated()) activateDocument(id); }, !dialog);
-            bool selected = !settings.active && tab == workspace.active();
-            if (selected || state.hovered) context.rect(row, selected ? theme.selection : theme.raised, 6);
-            bool favorite = favorites.count(tab->id);
-            auto title = context.elideText(tab->displayTitle(true), row.w - (tab->dirty() ? 44 : 20) - (favorite ? 20 : 0), 12, true);
-            context.text({row.x + 10, row.y + 4, row.w - 20, 24}, title, theme.text, 12, true);
-            if (tab->dirty()) context.icon(key + "/dirty", {row.x + 14 + context.textWidth(title, 12, true), row.y + 4, 20, 24}, "dirty", theme.muted,
-                                           {.hovered = state.hovered});
-            if (favorite) context.icon(key + "/favorite", {row.x + row.w - 22, row.y + 10, 14, 14}, "star", theme.accent,
-                                       {state.hovered, state.pressed, true, true, state.focused});
-            for (size_t line = 0; line < draft.lines.size(); ++line)
-                if (!draft.lines[line].empty()) context.text({row.x + 10, row.y + 29 + line * 16, row.w - 20, 16}, draft.lines[line], theme.muted, 10);
-            if (state.focused) context.focusRing(row.inset(4));
+            context.layer({.enter = {.group = "note-drafts"}}, [&] {
+                auto* tab = draft.tab;
+                auto key = "note-drafts/" + std::to_string(tab->id);
+                ui::Rect row{body.x, body.y + draft.top - noteFileScroll, body.w, draft.height - 4};
+                auto state = context.control(key, row, [this, id = tab->id](const ui::Event& event) {
+                    if (event.type == ui::EventType::ContextMenu) openNoteMenu(id, {event.x, event.y, 1, 1});
+                    else if (event.activated()) activateDocument(id); }, !dialog);
+                bool selected = !settings.active && tab == workspace.active();
+                if (selected || state.hovered) context.rect(row, selected ? theme.selection : theme.raised, 6);
+                bool favorite = favorites.count(tab->id);
+                auto title = context.elideText(tab->displayTitle(true), row.w - (tab->dirty() ? 44 : 20) - (favorite ? 20 : 0), 12, true);
+                context.text({row.x + 10, row.y + 4, row.w - 20, 24}, title, theme.text, 12, true);
+                if (tab->dirty()) context.icon(key + "/dirty", {row.x + 14 + context.textWidth(title, 12, true), row.y + 4, 20, 24}, "dirty", theme.muted,
+                                               {.hovered = state.hovered});
+                if (favorite) context.icon(key + "/favorite", {row.x + row.w - 22, row.y + 10, 14, 14}, "star", theme.accent,
+                                           {state.hovered, state.pressed, true, true, state.focused});
+                for (size_t line = 0; line < draft.lines.size(); ++line)
+                    if (!draft.lines[line].empty()) context.text({row.x + 10, row.y + 29 + line * 16, row.w - 20, 16}, draft.lines[line], theme.muted, 10);
+                if (state.focused) context.focusRing(row.inset(4));
+            });
         }
         auto [first, last] = noteFiles.visibleRows(noteFileScroll - draftHeight, body.h);
         for (size_t i = first; i < last; ++i) {
             const auto& entry = noteFiles.rows()[i];
             ui::Rect row{body.x, body.y + draftHeight + entry.top - noteFileScroll, body.w, entry.height - 4};
-            if (!entry.file) {
-                groupHeader(row, entry.date);
-                continue;
-            }
-            auto path = noteBrowser.files()[*entry.file].path;
-            auto key = "note-files/" + utf8(path);
-            auto state = context.control(key, row, [this, path](const ui::Event& event) {
-                if (event.type == ui::EventType::ContextMenu) openNoteMenu(workspace.open(path, false), {event.x, event.y, 1, 1});
-                else if (event.activated()) activateDocument(workspace.open(path, false)); }, !dialog);
-            auto active = workspace.active();
-            bool selected = !settings.active && active && active->path == path;
-            if (selected || state.hovered) context.rect(row, selected ? theme.selection : theme.raised, 6);
-            auto opened = std::find_if(workspace.documents().begin(), workspace.documents().end(), [&](const auto& tab) { return tab->path == path; });
-            bool modified = opened != workspace.documents().end() && (*opened)->dirty();
-            bool favorite = opened != workspace.documents().end() && favorites.count((*opened)->id);
-            auto title = context.elideText(displayName(path), row.w - (modified ? 44 : 20) - (favorite ? 20 : 0), 12, true);
-            context.text({row.x + 10, row.y + 4, row.w - 20, 24}, title, theme.text, 12, true);
-            if (modified) context.icon(key + "/dirty", {row.x + 14 + context.textWidth(title, 12, true), row.y + 4, 20, 24}, "dirty", theme.muted,
-                                       {.hovered = state.hovered});
-            if (favorite) context.icon(key + "/favorite", {row.x + row.w - 22, row.y + 10, 14, 14}, "star", theme.accent,
-                                       {state.hovered, state.pressed, true, true, state.focused});
-            auto lines = linesFor(*entry.file);
-            for (size_t line = 0; line < lines.size(); ++line)
-                if (!lines[line].empty()) context.text({row.x + 10, row.y + 29 + line * 16, row.w - 20, 16}, lines[line], theme.muted, 10);
-            if (state.focused) context.focusRing(row.inset(4));
+            context.layer({.enter = {.group = group}}, [&] {
+                if (!entry.file) {
+                    groupHeader(row, entry.date);
+                    return;
+                }
+                auto path = noteBrowser.files()[*entry.file].path;
+                auto key = "note-files/" + utf8(path);
+                auto state = context.control(key, row, [this, path](const ui::Event& event) {
+                    if (event.type == ui::EventType::ContextMenu) openNoteMenu(workspace.open(path, false), {event.x, event.y, 1, 1});
+                    else if (event.activated()) activateDocument(workspace.open(path, false)); }, !dialog);
+                auto active = workspace.active();
+                bool selected = !settings.active && active && active->path == path;
+                if (selected || state.hovered) context.rect(row, selected ? theme.selection : theme.raised, 6);
+                auto opened = std::find_if(workspace.documents().begin(), workspace.documents().end(), [&](const auto& tab) { return tab->path == path; });
+                bool modified = opened != workspace.documents().end() && (*opened)->dirty();
+                bool favorite = opened != workspace.documents().end() && favorites.count((*opened)->id);
+                auto title = context.elideText(displayName(path), row.w - (modified ? 44 : 20) - (favorite ? 20 : 0), 12, true);
+                context.text({row.x + 10, row.y + 4, row.w - 20, 24}, title, theme.text, 12, true);
+                if (modified) context.icon(key + "/dirty", {row.x + 14 + context.textWidth(title, 12, true), row.y + 4, 20, 24}, "dirty", theme.muted,
+                                           {.hovered = state.hovered});
+                if (favorite) context.icon(key + "/favorite", {row.x + row.w - 22, row.y + 10, 14, 14}, "star", theme.accent,
+                                           {state.hovered, state.pressed, true, true, state.focused});
+                auto lines = linesFor(*entry.file);
+                for (size_t line = 0; line < lines.size(); ++line)
+                    if (!lines[line].empty()) context.text({row.x + 10, row.y + 29 + line * 16, row.w - 20, 16}, lines[line], theme.muted, 10);
+                if (state.focused) context.focusRing(row.inset(4));
+            });
         }
     });
     if (noteFiles.rows().empty() && drafts.empty()) {

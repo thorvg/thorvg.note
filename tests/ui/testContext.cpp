@@ -181,6 +181,99 @@ TEST_CASE_FIXTURE(Frame, "paints_are_reused_until_their_inputs_change")
     CHECK(context.scene()->paints().empty());
 }
 
+TEST_CASE_FIXTURE(Frame, "layers_shift_and_fade_retained_paints")
+{
+    auto draw = [&](float y, float opacity) {
+        context.begin(theme, {0, 0, 100, 100});
+        context.layer({.y = y, .opacity = opacity}, [&] { context.rect({0, 0, 10, 10}, theme.accent); });
+        context.end();
+        REQUIRE(context.scene()->paints().size() == 1);
+        return context.scene()->paints().front();
+    };
+    auto paint = draw(8, 0.5f);
+    REQUIRE(paint->type() == tvg::Type::Scene);
+    auto layer = static_cast<tvg::Scene*>(paint);
+    REQUIRE(layer->paints().size() == 1);
+    auto rect = layer->paints().front();
+    CHECK(layer->transform().e23 == 8);
+    CHECK(layer->opacity() == 128);
+
+    CHECK(draw(4, 0.25f) == layer);
+    CHECK(layer->paints().front() == rect);
+    CHECK(layer->transform().e23 == 4);
+    CHECK(layer->opacity() == 64);
+
+    CHECK(draw(0, 1)->type() == tvg::Type::Shape);
+}
+
+TEST_CASE_FIXTURE(Frame, "layer_groups_ease_in_when_they_appear")
+{
+    auto draw = [&](double seconds, std::string_view group) {
+        context.begin(theme, {0, 0, 100, 100}, seconds);
+        if (!group.empty()) {
+            for (float y : {0.0f, 20.0f})
+                context.layer({.enter = {.group = group}}, [&] { context.rect({0, y, 10, 10}, theme.accent); });
+        }
+        context.end();
+        return std::vector<tvg::Paint*>(context.scene()->paints().begin(), context.scene()->paints().end());
+    };
+    auto rows = draw(1, "list");
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]->opacity() == 0);
+    CHECK(rows[0]->transform().e23 == 8);
+    CHECK(context.nextFrame().has_value());
+
+    rows = draw(1.1, "list");
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]->opacity() > rows[1]->opacity());
+    CHECK(rows[1]->opacity() > 0);
+    CHECK(rows[0]->transform().e23 < rows[1]->transform().e23);
+
+    rows = draw(1.26, "list");
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]->opacity() == 255);
+    CHECK(rows[0]->transform().e23 == 0);
+    CHECK(rows[1]->transform().e23 > 0);
+
+    rows = draw(1.28, "list");
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]->type() == tvg::Type::Shape);
+    CHECK(!context.nextFrame());
+    CHECK(draw(2, "list")[0]->type() == tvg::Type::Shape);
+
+    draw(3, {});
+    CHECK(draw(3.1, "list")[0]->opacity() == 0);
+    CHECK(draw(4, "list")[0]->type() == tvg::Type::Shape);
+    CHECK(draw(4.1, "other")[0]->opacity() == 0);
+}
+
+TEST_CASE_FIXTURE(Frame, "layer_entrances_follow_their_settings")
+{
+    auto draw = [&](double seconds) {
+        context.begin(theme, {0, 0, 100, 100}, seconds);
+        for (float y : {0.0f, 20.0f})
+            context.layer({.opacity = 0.5f, .enter = {.group = "panel", .x = -24, .y = 0, .opacity = 1, .duration = 1, .stagger = 0}}, [&] { context.rect({0, y, 10, 10}, theme.accent); });
+        context.end();
+        return std::vector<tvg::Paint*>(context.scene()->paints().begin(), context.scene()->paints().end());
+    };
+    auto rows = draw(1);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]->transform().e13 == -24);
+    CHECK(rows[0]->transform().e23 == 0);
+    CHECK(rows[0]->opacity() == 128);
+
+    rows = draw(1.5);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]->transform().e13 == -3);
+    CHECK(rows[1]->transform().e13 == -3);
+
+    rows = draw(2);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]->transform().e13 == 0);
+    CHECK(rows[0]->opacity() == 128);
+    CHECK(!context.nextFrame());
+}
+
 TEST_CASE_FIXTURE(Frame, "frame_requests_keep_the_earliest_time")
 {
     context.begin(theme, {0, 0, 10, 10}, 2.0);

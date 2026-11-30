@@ -35,9 +35,9 @@ struct Layer
     tvg::Scene* scene = tvg::Scene::gen();
     Rect bounds;
     std::vector<tvg::Paint*> pending;
-    std::vector<std::unique_ptr<Layer>> clips;
+    std::vector<std::unique_ptr<Layer>> clips, layers;
     std::vector<std::pair<uint64_t, tvg::Paint*>> drawn;
-    size_t usedClips = 0, usedDrawn = 0;
+    size_t usedClips = 0, usedLayers = 0, usedDrawn = 0;
 
     Layer() { scene->ref(); }
     ~Layer()
@@ -53,8 +53,15 @@ struct Layer
         for (auto paint : pending)
             paint->unref();
         pending.clear();
-        usedClips = usedDrawn = 0;
+        usedClips = usedLayers = usedDrawn = 0;
     }
+};
+
+struct EntranceState
+{
+    std::string group;
+    double started, until;
+    size_t layers = 0;
 };
 }  // namespace
 
@@ -101,6 +108,7 @@ struct Context::Impl
     std::unique_ptr<Layer> root = std::make_unique<Layer>();
     Layer* target = root.get();
     std::unordered_map<tvg::Paint*, Layer*> paintLayers;
+    std::vector<EntranceState> entrances;
     Icons icons;
     size_t iconSequence = 0;
     double seconds = 0;
@@ -155,6 +163,8 @@ struct Context::Impl
             paintLayers.erase(paint);
         for (auto& clip : layer.clips)
             discard(*clip);
+        for (auto& child : layer.layers)
+            discard(*child);
         layer.scene->remove();
     }
 
@@ -189,6 +199,9 @@ struct Context::Impl
         for (size_t i = layer.usedClips; i < layer.clips.size(); ++i)
             discard(*layer.clips[i]);
         layer.clips.resize(layer.usedClips);
+        for (size_t i = layer.usedLayers; i < layer.layers.size(); ++i)
+            discard(*layer.layers[i]);
+        layer.layers.resize(layer.usedLayers);
     }
 };
 
@@ -205,6 +218,9 @@ void Context::begin(const Theme& theme, Rect viewport, double seconds)
     impl->nextFrame.reset();
     impl->icons.begin(seconds);
     impl->iconSequence = 0;
+    std::erase_if(impl->entrances, [](const auto& entrance) { return !entrance.layers; });
+    for (auto& entrance : impl->entrances)
+        entrance.layers = 0;
     impl->theme = &theme;
     impl->clip = viewport;
     impl->controls.clear();
@@ -514,6 +530,44 @@ void Context::clip(Rect bounds, const std::function<void()>& render)
 Rect Context::clip() const
 {
     return impl->clip;
+}
+
+void Context::layer(const LayerOptions& options, const std::function<void()>& render)
+{
+    auto x = options.x, y = options.y, opacity = options.opacity;
+    bool entering = false;
+    if (const auto& enter = options.enter; !enter.group.empty()) {
+        auto& entrances = impl->entrances;
+        auto entrance = std::find_if(entrances.begin(), entrances.end(), [&](const auto& entry) { return entry.group == enter.group; });
+        if (entrance == entrances.end()) entrance = entrances.insert(entrance, EntranceState{std::string(enter.group), impl->seconds, impl->seconds});
+        auto delay = std::min(double(entrance->layers++ * enter.stagger), double(enter.duration));
+        entrance->until = std::max(entrance->until, entrance->started + delay + enter.duration);
+        entering = impl->seconds >= entrance->started && impl->seconds < entrance->until;
+        if (entering) {
+            requestAnimationFrame();
+            auto rest = 1 - float(std::clamp((impl->seconds - entrance->started - delay) / enter.duration, 0.0, 1.0));
+            rest *= rest * rest;
+            x += enter.x * rest;
+            y += enter.y * rest;
+            opacity *= 1 - (1 - enter.opacity) * rest;
+        }
+    }
+    if (!entering && x == 0 && y == 0 && opacity >= 1) {
+        render();
+        return;
+    }
+    auto previousTarget = impl->target;
+    auto index = previousTarget->usedLayers++;
+    if (index == previousTarget->layers.size()) previousTarget->layers.push_back(std::make_unique<Layer>());
+    auto& layer = *previousTarget->layers[index];
+    transform(layer.scene, {1, 0, x, 0, 1, y, 0, 0, 1});
+    layer.scene->opacity(uint8_t(std::lround(std::clamp(opacity, 0.0f, 1.0f) * 255)));
+    add(layer.scene);
+    layer.begin();
+    impl->target = &layer;
+    render();
+    impl->finish(layer);
+    impl->target = previousTarget;
 }
 
 void Context::add(tvg::Paint* paint)

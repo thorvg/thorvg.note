@@ -582,6 +582,28 @@ struct ScrollOptions
     bool enabled = true;
 };
 
+/**
+ * @brief How a layer eases into view when its group appears.
+ *
+ * A group appears when it is drawn after a frame without it. Its layers then settle one after another in drawing order.
+ */
+struct Entrance
+{
+    std::string_view group;  ///< Layers sharing a name enter together; empty draws without an entrance.
+    float x = 0, y = 8;      ///< Offset a layer starts from.
+    float opacity = 0;       ///< Opacity a layer starts from, from 0 to 1.
+    float duration = .24f;   ///< Seconds a layer takes to settle.
+    float stagger = .03f;    ///< Seconds a layer starts after the one drawn before it; none waits longer than the duration.
+};
+
+/** @brief How a layer presents its drawing and brings it into view. */
+struct LayerOptions
+{
+    float x = 0, y = 0;  ///< Offset of the drawing.
+    float opacity = 1;   ///< Opacity from 0 to 1.
+    Entrance enter;      ///< Entrance the layer makes with its group.
+};
+
 constexpr ControlFlag operator|(ControlFlag a, ControlFlag b)
 {
     return ControlFlag(uint8_t(a) | uint8_t(b));
@@ -1226,6 +1248,25 @@ public:
      * @brief Returns the active nested clip in logical coordinates.
      */
     Rect clip() const;
+
+    /**
+     * @brief Draws a callback as one layer, presented and eased into view as the options ask.
+     *
+     * @code
+     * // Rows ease in one after another whenever the list appears or shows another folder:
+     * auto group = "files/" + folder;
+     * for (const auto& row : rows)
+     *     context.layer({.enter = {.group = group}}, [&] { context.text(row.bounds, row.title, theme.text); });
+     *
+     * // A panel slides in from the left without fading, taking a little longer:
+     * context.layer({.enter = {.group = "inspector", .x = -24, .y = 0, .opacity = 1, .duration = .32f}}, [&] { drawInspector(bounds); });
+     * @endcode
+     *
+     * @note The callback executes immediately. Controls keep the bounds they register; only the drawing moves.
+     * Keep a group's name stable across frames; a new name enters again.
+     * A layer with nothing left to apply draws straight into the current layer.
+     */
+    void layer(const LayerOptions& options, const std::function<void()>& render);
 
     /**
      * @brief Registers an existing Paint in the current layer for this frame.
