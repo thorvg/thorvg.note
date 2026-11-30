@@ -88,7 +88,7 @@ public:
     std::function<void(const storage::Path&, bool saved)> fileAccessed;
     // A backend can defer save completion until its durable storage has synchronized.
     std::function<void(std::function<void(std::string)>)> persist;
-    // Whether a failed persist left the file in conflict with its copy elsewhere.
+    // Whether a persist left the file in conflict with its copy elsewhere, even one that reported no failure.
     std::function<bool(const storage::Path&)> conflicted;
     // Prepares a conflicted file for overwrite() or reload(), then reports any failure.
     std::function<void(const storage::Path&, bool overwrite, std::function<void(std::string)>)> resolve;

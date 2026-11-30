@@ -49,6 +49,32 @@ TEST_CASE_FIXTURE(PersistedWorkspace, "saving_waits_for_durable_storage_and_pres
     CHECK(tab.savedText == "saved snapshot");
 }
 
+TEST_CASE_FIXTURE(PersistedWorkspace, "a_conflict_another_sync_found_still_reaches_the_saved_document")
+{
+    storage::test::write(directory.file(), "original");
+    auto id = workspace.open(directory.file());
+    REQUIRE(wait([&] { return !workspace.find(id)->loading; }));
+    auto& tab = *workspace.find(id);
+    bool conflict = true;
+    workspace.conflicted = [&](const storage::Path&) {
+        return conflict;
+    };
+    REQUIRE(tab.document.text("edited"));
+    REQUIRE(workspace.save(id));
+    REQUIRE(wait([&] { return bool(complete); }));
+    complete({});
+    CHECK(tab.conflicted);
+    CHECK(tab.dirty());
+    CHECK(workspace.error.find("changed on disk") != std::string::npos);
+    conflict = false;
+    complete = {};
+    REQUIRE(workspace.save(id));
+    REQUIRE(wait([&] { return bool(complete); }));
+    complete({});
+    CHECK_FALSE(tab.conflicted);
+    CHECK_FALSE(tab.dirty());
+}
+
 TEST_CASE_FIXTURE(PersistedWorkspace, "failed_browser_persistence_remains_modified_and_can_be_retried")
 {
     auto& tab = workspace.create();

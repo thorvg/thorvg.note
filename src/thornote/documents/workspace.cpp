@@ -220,10 +220,10 @@ void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp
                        auto tab = find(id);
                        if (!tab) return;
                        tab->saving = false;
-                       tab->persistenceFailed = !failure.empty();
-                       if (!failure.empty()) {
-                           error = "Save failed: " + failure;
-                           tab->conflicted = conflicted && conflicted(tab->path);
+                       tab->conflicted = conflicted && conflicted(tab->path);
+                       tab->persistenceFailed = !failure.empty() || tab->conflicted;
+                       if (tab->persistenceFailed) {
+                           error = "Save failed: " + (failure.empty() ? displayPath(tab->path) + ": file changed on disk" : failure);
                            return;
                        }
                        tab->savedText = *snapshot;
