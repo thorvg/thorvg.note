@@ -94,6 +94,30 @@ TEST_CASE_FIXTURE(PersistedWorkspace, "failed_browser_persistence_remains_modifi
     CHECK(workspace.error.empty());
 }
 
+TEST_CASE_FIXTURE(PersistedWorkspace, "a_save_in_flight_names_the_file_it_writes")
+{
+    storage::test::write(directory.file("note.md"), "original");
+    auto id = workspace.open(directory.file("note.md"));
+    REQUIRE(wait([&] { return !workspace.find(id)->loading; }));
+    REQUIRE(workspace.find(id)->document.text("edited"));
+    CHECK_FALSE(workspace.writing(directory.file("note.md")));
+    REQUIRE(workspace.save(id));
+    CHECK(workspace.writing(directory.file("note.md")));
+    CHECK_FALSE(workspace.writing(directory.file("new.md")));
+    REQUIRE(wait([&] { return bool(complete); }));
+    CHECK_FALSE(workspace.writing(directory.file("note.md")));
+    complete({});
+    complete = {};
+    auto& draft = workspace.create();
+    REQUIRE(draft.document.text("new note"));
+    REQUIRE(workspace.saveAs(draft.id, directory.file("new.md")));
+    REQUIRE(wait([&] { return workspace.writing(directory.file("new.md")); }));
+    CHECK(draft.path.empty());
+    REQUIRE(wait([&] { return bool(complete); }));
+    CHECK_FALSE(workspace.writing(directory.file("new.md")));
+    complete({});
+}
+
 TEST_CASE_FIXTURE(PersistedWorkspace, "a_saved_copy_keeps_the_document_on_its_own_file")
 {
     storage::test::write(directory.file("note.md"), "note\r\n");

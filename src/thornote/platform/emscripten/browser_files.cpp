@@ -86,6 +86,7 @@ void browserRestoreFile(storage::RecoverySnapshot& snapshot)
 namespace
 {
 std::function<void()> filesChanged;
+std::function<bool(const storage::Path&)> fileWriting;
 }  // namespace
 
 void browserOpenFiles(std::function<void(const char* const*, const char*)> complete)
@@ -108,8 +109,9 @@ bool browserLinked(const storage::Path& path)
     return thornoteLinked(utf8(path).c_str());
 }
 
-void browserFilesChanged(std::function<void()> changed)
+void browserFilesChanged(std::function<bool(const storage::Path&)> writing, std::function<void()> changed)
 {
+    fileWriting = std::move(writing);
     filesChanged = std::move(changed);
     thornoteFilesWatch();
 }
@@ -152,4 +154,9 @@ void browserExport(std::string_view name, std::string_view text, storage::FileFo
 extern "C" EMSCRIPTEN_KEEPALIVE void thornoteFilesChanged()
 {
     if (tn::filesChanged) tn::filesChanged();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE bool thornoteFileWriting(const char* path)
+{
+    return tn::fileWriting && tn::fileWriting(tn::utf8Path(path));
 }

@@ -29,6 +29,8 @@ struct DocumentTab
     uint64_t fontRevision = uint64_t(-1);
     ui::FontId preparedFont = 0;
     storage::Path path;
+    // The file a save in flight writes; the path follows it once the save succeeds.
+    storage::Path target;
     storage::FileFormat format, savedFormat;
     storage::DiskStamp stamp;
     std::string savedText;
@@ -84,6 +86,8 @@ public:
     const std::vector<std::unique_ptr<DocumentTab>>& documents() const { return tabs; }
     size_t poll() { return files.poll(); }
     bool busy() const;
+    // Whether a save in flight writes the file; its checks do not cover a replacement made meanwhile.
+    bool writing(const storage::Path&) const;
     std::string error, message;
     std::function<void(const storage::Path&, bool saved)> fileAccessed;
     // A backend can defer save completion until its durable storage has synchronized.

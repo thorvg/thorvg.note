@@ -96,6 +96,11 @@ bool Workspace::busy() const
     return std::any_of(tabs.begin(), tabs.end(), [](const auto& tab) { return tab->busy(); });
 }
 
+bool Workspace::writing(const storage::Path& path) const
+{
+    return std::any_of(tabs.begin(), tabs.end(), [&](const auto& tab) { return !tab->target.empty() && tab->target == key(path); });
+}
+
 uint64_t Workspace::open(const storage::Path& path, bool allowMissing)
 {
     auto destination = key(path);
@@ -200,10 +205,12 @@ void Workspace::restore(SessionDocument state)
 void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp expected, std::string text, storage::FileFormat format)
 {
     auto snapshot = std::make_shared<std::string>(std::move(text));
+    find(id)->target = key(path);
     files.save(path, *snapshot, {format, std::move(expected), fileLimit},
                [this, id, path = path, snapshot, format](storage::SaveResult result) {
                    auto tab = find(id);
                    if (!tab) return;
+                   tab->target.clear();
                    if (!result) {
                        tab->saving = false;
                        if (result.state == storage::SaveState::CommittedDurabilityUnknown) {

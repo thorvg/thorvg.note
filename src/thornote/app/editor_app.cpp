@@ -179,7 +179,10 @@ EditorApp::EditorApp(const std::function<void()>& wake, const storage::Path& set
             if (wake) wake();
         });
     };
-    browserFilesChanged([this, wake] {
+    auto writing = [this](const storage::Path& path) {
+        return workspace.writing(path);
+    };
+    browserFilesChanged(writing, [this, wake] {
         refreshNoteFiles(true);
         if (wake) wake();
     });

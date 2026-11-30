@@ -23,7 +23,7 @@ addToLibrary({
         }
     },
 
-    $thornoteLinks__deps: ['$FS', 'thornoteFilesChanged'],
+    $thornoteLinks__deps: ['$FS', '$stringToNewUTF8', 'free', 'thornoteFilesChanged', 'thornoteFileWriting'],
     $thornoteLinks: function () {
         if (thornoteLinks.state !== undefined) return thornoteLinks.state;
         var root = Module['storageRoot'];
@@ -98,6 +98,11 @@ addToLibrary({
         function hidden(name, relative) { return relative === '' && name === '.tnote' ? false : name.charAt(0) === '.' || name === 'node_modules'; }
         function mirrorPath(link, relative) { return relative ? link.path + '/' + relative : link.path; }
         function modified(path) { return FS.stat(path).mtime.getTime(); }
+        function writing(path) {
+            var name = stringToNewUTF8(path), result = _thornoteFileWriting(name);
+            _free(name);
+            return !!result;
+        }
         function uniquePath(directory, name) {
             var dot = name.lastIndexOf('.');
             var stem = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : '';
@@ -230,7 +235,7 @@ addToLibrary({
                 return true;
             }
             if (link.kind === 'directory') FS.mkdirTree(link.path + '/.tnote/trash');
-            var local = mirrorFiles(link), disk = {}, changed = false, count = 0;
+            var disk = {}, changed = false, count = 0;
             if (link.kind === 'file') disk[''] = link.handle;
             else await (async function walk(directory, relative) {
                 for await (var entry of directory.values()) {
@@ -252,17 +257,19 @@ addToLibrary({
                 }
                 var known = link.files[relative], path = mirrorPath(link, relative);
                 if (known && known.modified === file.lastModified) continue;
-                if (relative in local && (!known || known.mtime !== local[relative])) continue;
                 if (file.size > fileLimit) continue;
+                var bytes = new Uint8Array(await file.arrayBuffer());
+                if (writing(path) || (exists(path) && (!known || known.mtime !== modified(path)))) continue;
                 FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
-                FS.writeFile(path, new Uint8Array(await file.arrayBuffer()));
+                FS.writeFile(path, bytes);
                 FS.utime(path, file.lastModified, file.lastModified);
                 link.files[relative] = {modified: file.lastModified, mtime: modified(path)};
                 changed = true;
             }
             for (var relative of Object.keys(link.files)) {
                 if (relative in disk) continue;
-                if (local[relative] === link.files[relative].mtime) FS.unlink(mirrorPath(link, relative));
+                var path = mirrorPath(link, relative);
+                if (exists(path) && modified(path) === link.files[relative].mtime) FS.unlink(path);
                 delete link.files[relative];
                 changed = true;
             }
