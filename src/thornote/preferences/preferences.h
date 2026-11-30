@@ -24,6 +24,7 @@ struct Preferences
     float zoom = 1;
     bool dark = false;
     int tabStyle = 1;
+    bool showHidden = false;
     std::array<LayoutState, layoutCount> layouts = defaultLayouts;
     Layout composition = Layout::Memo;
     RecentItems recent;

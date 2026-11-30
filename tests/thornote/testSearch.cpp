@@ -1341,6 +1341,25 @@ TEST_CASE("retired_line_number_corrections_still_load_and_are_dropped")
     CHECK(encodePreferences(decoded).find("line-number") == std::string::npos);
 }
 
+TEST_CASE_FIXTURE(EditorTest, "hidden_files_setting_reaches_the_note_list_and_is_saved")
+{
+    REQUIRE(run("settings.open"));
+    draw();
+    app->context.focus("settings/category/2");
+    key(Key::Enter);
+    draw();
+    CHECK_FALSE(browser().showHidden);
+    app->context.focus("settings/layout/hidden");
+    key(Key::Enter);
+    draw();
+    CHECK(browser().showHidden);
+    tn::Preferences decoded;
+    REQUIRE(decodePreferences(encodePreferences(preferences()), decoded));
+    CHECK(decoded.showHidden);
+    REQUIRE(decodePreferences("thornote-settings 1\nfont-size 14\n", decoded));
+    CHECK_FALSE(decoded.showHidden);
+}
+
 TEST_CASE("theme_blending_resolves_inherited_markdown_colors")
 {
     auto from = tn::defaultTheme(false).colors, to = tn::defaultTheme(true).colors;

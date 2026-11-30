@@ -99,7 +99,7 @@ bool EditorApp::selectFont(const FontChoice& choice)
 
 Preferences EditorApp::preferences() const
 {
-    return {fontChoice, options.fontSize, uiZoom, dark, int(tabs.options.style), layouts, composition, recent};
+    return {fontChoice, options.fontSize, uiZoom, dark, int(tabs.options.style), noteBrowser.showHidden, layouts, composition, recent};
 }
 
 bool EditorApp::flushPreferences(bool force)
@@ -145,7 +145,7 @@ void EditorApp::drawSettings(ui::Rect r)
     auto query = lower(settings.search.value());
     bool sections[]{query.empty() ? settings.category == 0 : std::string("editor font family size zoom preview line numbers height position offset").find(query) != std::string::npos,
                     query.empty() ? settings.category == 1 : std::string("appearance theme light dark tab style connected segmented underline interface size zoom scale").find(query) != std::string::npos,
-                    query.empty() ? settings.category == 2 : std::string("layout script lua memo note editor").find(query) != std::string::npos};
+                    query.empty() ? settings.category == 2 : std::string("layout script lua memo note editor files hidden folders trash").find(query) != std::string::npos};
     auto choiceColumns = [&](size_t count) {
         auto capacity = std::max(size_t(1), std::min(count, size_t(std::max(1.0f, (body.w + 8) / 118))));
         auto rows = (count + capacity - 1) / capacity;
@@ -156,7 +156,7 @@ void EditorApp::drawSettings(ui::Rect r)
     };
     float editorHeight = 550 + (body.w < 390 ? 32 : 0);
     float appearanceHeight = 398 + (choiceRows(2) + choiceRows(3) - 2) * 48 + (body.w < 390 ? 32 : 0);
-    float layoutHeight = 296 + (choiceRows(layoutCount) - 1) * 48;
+    float layoutHeight = 378 + (choiceRows(layoutCount) - 1) * 48;
     float total = (sections[0] ? editorHeight : 0) + (sections[1] ? appearanceHeight : 0) + (sections[2] ? layoutHeight : 0);
     float limit = std::max(0.0f, total - body.h);
     context.scroll("settings/scroll", viewport, settings.scroll, limit);
@@ -272,6 +272,10 @@ void EditorApp::drawSettings(ui::Rect r)
             ui::checkbox(context, "settings/layout/lineNumbers", {body.x, y, body.w, 30}, "Show line numbers", layout().lineNumbers, [this](bool value) { layout().lineNumbers = value; applyAppearance(); });
             y += 54;
             ui::button(context, "settings/layout/edit", {body.x, y, std::min(230.0f, body.w), 34}, "Edit current layout script…", [this] { editLayoutScript(); });
+            y += 50;
+            context.text({body.x, y, body.w, 24}, "Files in Note", theme.muted, 11);
+            y += 36;
+            ui::checkbox(context, "settings/layout/hidden", {body.x, y, body.w, 30}, "Show hidden files and folders", noteBrowser.showHidden, [this](bool value) { noteBrowser.showHidden = value; });
         }
         if (!sections[0] && !sections[1] && !sections[2]) context.text({body.x, y, body.w, 48}, "No matching settings", theme.muted, 13);
     });

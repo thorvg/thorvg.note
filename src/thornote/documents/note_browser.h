@@ -21,6 +21,7 @@ public:
     const std::string& error() const { return message; }
     const std::string& preview(size_t index);
     void fileAccessed(const storage::Path&, bool saved);
+    bool showHidden = false;
 
 private:
     // A preview reloads only when its file's modification time moves.
@@ -36,7 +37,7 @@ private:
     size_t pending = 0;
     uint64_t generation = 0;
     uint64_t filesVersion = 1;
-    bool needsSort = false, needsRefresh = false;
+    bool needsSort = false, needsRefresh = false, listedHidden = false;
     std::map<storage::Path, Snippet> snippets;
     // Join the worker before destroying captured state.
     storage::FileService service;

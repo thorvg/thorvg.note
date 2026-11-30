@@ -121,6 +121,7 @@ EditorApp::EditorApp(const std::function<void()>& wake, const storage::Path& set
         uiZoom = saved.zoom;
         dark = saved.dark;
         tabs.options.style = ui::TabStyle(saved.tabStyle);
+        noteBrowser.showHidden = saved.showHidden;
         layouts = saved.layouts;
         composition = saved.composition;
         workspace.show(composition);

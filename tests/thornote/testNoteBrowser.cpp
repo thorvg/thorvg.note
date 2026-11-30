@@ -94,6 +94,38 @@ TEST_CASE("file_previews_reload_only_after_their_files_are_modified")
     REQUIRE(wait([&] { return preview(first) == "Changed preview"; }));
 }
 
+TEST_CASE("hidden_files_join_the_listing_once_shown")
+{
+    storage::test::Directory directory;
+    auto note = directory.file("note.md"), draft = directory.file(".draft.md");
+    auto trashed = directory.path / ".tnote" / "trash" / "old.md";
+    std::filesystem::create_directories(trashed.parent_path());
+    storage::test::write(note, "# Note\n");
+    storage::test::write(draft, "# Draft\n");
+    storage::test::write(trashed, "# Old\n");
+    tn::NoteBrowser browser;
+    auto listed = [&] {
+        auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (browser.loading() && std::chrono::steady_clock::now() < end) {
+            browser.poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::vector<storage::Path> paths;
+        for (const auto& file : browser.files())
+            paths.push_back(file.path);
+        std::sort(paths.begin(), paths.end());
+        return paths;
+    };
+    browser.show({directory.path});
+    CHECK(listed() == std::vector<storage::Path>{note});
+    browser.showHidden = true;
+    browser.show({directory.path});
+    CHECK(listed() == std::vector<storage::Path>{draft, trashed, note});
+    browser.showHidden = false;
+    browser.show({directory.path});
+    CHECK(listed() == std::vector<storage::Path>{note});
+}
+
 TEST_CASE("preview_row_heights_update_scroll_geometry")
 {
     std::vector<storage::DirectoryEntry> files{{"first.md", {}}, {"second.md", {}}, {"third.md", {}}};

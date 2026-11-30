@@ -19,7 +19,7 @@ std::string encodePreferences(const Preferences& value)
 {
     std::ostringstream out;
     out << "thornote-settings 1\nfont " << std::quoted(utf8(value.font.path)) << ' ' << value.font.index << ' ' << std::quoted(value.font.name)
-        << "\nfont-size " << value.fontSize << "\nzoom " << value.zoom << "\ndark " << value.dark << "\ntabs " << value.tabStyle << "\ncomposition " << storedLayout(value.composition) << '\n';
+        << "\nfont-size " << value.fontSize << "\nzoom " << value.zoom << "\ndark " << value.dark << "\ntabs " << value.tabStyle << "\nshow-hidden " << value.showHidden << "\ncomposition " << storedLayout(value.composition) << '\n';
     for (size_t i = 0; i < value.layouts.size(); ++i) {
         const auto& state = value.layouts[i];
         out << "layout " << storedLayout(Layout(i)) << ' ' << state.sidebar << ' ' << state.properties << ' ' << state.lineNumbers << ' '
@@ -54,6 +54,8 @@ bool decodePreferences(std::string_view text, Preferences& result)
             if (!(in >> value.dark)) return false;
         } else if (key == "tabs") {
             if (!(in >> value.tabStyle) || value.tabStyle < 0 || value.tabStyle > 2) return false;
+        } else if (key == "show-hidden") {
+            if (!(in >> value.showHidden)) return false;
         } else if (key == "composition") {
             int index;
             if (!(in >> index) || index < 0 || index > 3) return false;

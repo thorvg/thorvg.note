@@ -20,8 +20,9 @@ void NoteBrowser::show(const std::vector<storage::Path>& paths, bool force)
     auto roots = paths;
     std::sort(roots.begin(), roots.end());
     roots.erase(std::unique(roots.begin(), roots.end()), roots.end());
-    if (!force && !needsRefresh && roots == folders) return;
+    if (!force && !needsRefresh && roots == folders && listedHidden == showHidden) return;
     needsRefresh = false;
+    listedHidden = showHidden;
     service.cancel();
     if (roots != folders) {
         previews.cancel();
@@ -38,7 +39,7 @@ void NoteBrowser::show(const std::vector<storage::Path>& paths, bool force)
     if (!pending) entries.clear();
     storage::ListOptions options;
     options.textOnly = true;
-    options.skipHidden = true;
+    options.skipHidden = !showHidden;
     auto collect = [this, version](auto result) {
         if (version != generation) return;
         --pending;
