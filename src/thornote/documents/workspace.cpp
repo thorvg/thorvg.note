@@ -306,7 +306,7 @@ bool Workspace::overwrite(uint64_t id)
     }
     error.clear();
     tab->saving = true;
-    resolve(tab->path, true, [this, id](std::string failure) {
+    resolve(tab->path, true, [this, id](const std::string& failure) {
         auto tab = find(id);
         if (!tab) return;
         tab->saving = false;
@@ -327,7 +327,7 @@ bool Workspace::reload(uint64_t id)
         load(id);
         return true;
     }
-    resolve(tab->path, false, [this, id](std::string failure) {
+    resolve(tab->path, false, [this, id](const std::string& failure) {
         auto tab = find(id);
         if (!tab) return;
         if (failure.empty()) return load(id);

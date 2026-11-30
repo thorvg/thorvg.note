@@ -229,7 +229,7 @@ bool SessionStore::submit(SessionState state)
             blobs.emplace(doc.id, metadata(doc));
         return true;
     };
-    callbacks.complete = [this, lifetime](std::string error) {
+    callbacks.complete = [this, lifetime](const std::string& error) {
         if (lifetime.expired()) return;
         writing = false;
         browserPending = false;
