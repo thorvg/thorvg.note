@@ -957,6 +957,35 @@ TEST_CASE_FIXTURE(EditorTest, "save_conflict_offers_overwrite_reload_or_keep_edi
     CHECK_FALSE(tab.conflicted);
 }
 
+TEST_CASE_FIXTURE(EditorTest, "recovered_changes_to_a_file_changed_elsewhere_ask_how_to_save")
+{
+    storage::test::Directory folder;
+    auto path = folder.path / "note.md";
+    storage::test::write(path, "outside");
+    tn::SessionDocument state;
+    state.id = 1;
+    state.dirty = state.hadFile = true;
+    state.content.originalPath = path;
+    state.content.title = "note.md";
+    state.content.text = "local";
+    app->workspace.restore(std::move(state));
+    REQUIRE(wait([&] { return !app->workspace.busy() && conflictPrompt(); }));
+    auto& tab = *app->workspace.find(1);
+    CHECK_FALSE(tab.uncertain);
+    draw();
+    click(promptButtons()[2]);
+    CHECK_FALSE(conflictPrompt());
+
+    REQUIRE(run("file.save"));
+    REQUIRE(wait([&] { return !app->workspace.busy() && conflictPrompt(); }));
+    CHECK(storage::test::read(path) == "outside");
+    draw();
+    click(promptButtons()[0]);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    CHECK(storage::test::read(path) == "local");
+    CHECK_FALSE(tab.dirty());
+}
+
 TEST_CASE_FIXTURE(EditorTest, "only_the_shown_document_is_configured")
 {
     auto& hidden = document("hidden 한글");

@@ -187,7 +187,10 @@ void Workspace::restore(SessionDocument state)
         } else {
             bool sameBase = state.hadFile == file.stamp.exists() && (!state.hadFile || state.diskDigest == file.stamp.digest());
             bool alreadySaved = file.stamp.exists() && tab->savedText == tab->document.text() && file.format.ending == tab->format.ending && file.format.bom == tab->format.bom;
-            tab->uncertain = !alreadySaved && (state.uncertain || !sameBase);
+            if (!alreadySaved && !sameBase && file.stamp.exists()) {
+                tab->stamp = {};
+                tab->conflicted = true;
+            } else tab->uncertain = !alreadySaved && (state.uncertain || !sameBase);
             if (tab->uncertain) error = "Recovered unsaved changes; the original file changed. Use Save As: " + displayPath(tab->path);
             else if (state.hadFile && !file.stamp.exists()) error = "Recovered buffer; the original file was removed: " + displayPath(tab->path);
         }
