@@ -964,24 +964,31 @@ void EditorApp::drawPrompt(ui::Rect viewport)
         return;
     }
     if (conflict) {
+        bool removed = false;
+#ifdef __EMSCRIPTEN__
+        removed = browserRemoved(tab->path);
+#endif
         auto contentWidth = panel.w - 44;
-        context.text({panel.x + 22, panel.y + 16, contentWidth, 28}, "File changed on disk", theme.text, 16, true);
+        context.text({panel.x + 22, panel.y + 16, contentWidth, 28}, removed ? "File removed from disk" : "File changed on disk", theme.text, 16, true);
         context.text({panel.x + 22, panel.y + 45, contentWidth, 22}, context.elideText(displayPath(tab->path), contentWidth, 12), theme.muted, 12);
-        context.text({panel.x + 22, panel.y + 69, contentWidth, 44}, "Overwrite it with your version, or reload it and discard your changes.", theme.muted, 12);
+        context.text({panel.x + 22, panel.y + 69, contentWidth, 44}, removed ? "Recreate the file or save your changes under another name." : "Overwrite it with your version, or reload it and discard your changes.", theme.muted, 12);
         auto buttonWidth = std::min(150.0f, (contentWidth - 16) / 3);
         bool enabled = !tab->busy();
-        auto finish = [this](bool replace) {
+        auto finish = [this, removed](bool replace) {
             auto id = promptTarget;
             prompt = Prompt::None;
             if (replace) workspace.overwrite(id);
-            else workspace.reload(id);
-            focusEditor(true);
+            else if (removed) {
+                if (auto tab = workspace.find(id)) tab->conflicted = false;
+                save(id, true);
+            } else workspace.reload(id);
+            focusEditor(!dialog);
         };
         promptSave = {panel.x + panel.w - 22 - buttonWidth * 3 - 16, panel.y + 145, buttonWidth, 34};
         promptDiscard = {promptSave.x + buttonWidth + 8, promptSave.y, buttonWidth, 34};
         promptCancel = {promptDiscard.x + buttonWidth + 8, promptSave.y, buttonWidth, 34};
-        ui::button(context, "prompt/overwrite", promptSave, "Overwrite", [finish] { finish(true); }, {.style = ui::ButtonStyle::Primary, .enabled = enabled});
-        ui::button(context, "prompt/reload", promptDiscard, "Reload from disk", [finish] { finish(false); }, {.enabled = enabled});
+        ui::button(context, "prompt/overwrite", promptSave, removed ? "Recreate" : "Overwrite", [finish] { finish(true); }, {.style = ui::ButtonStyle::Primary, .enabled = enabled});
+        ui::button(context, "prompt/reload", promptDiscard, removed ? "Save As..." : "Reload from disk", [finish] { finish(false); }, {.enabled = enabled});
         ui::button(context, "prompt/cancel", promptCancel, "Cancel", [this] { cancelPrompt(); }, {.enabled = enabled});
         return;
     }

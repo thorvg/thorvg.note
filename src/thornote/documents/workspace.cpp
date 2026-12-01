@@ -210,8 +210,8 @@ void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp
                [this, id, path = path, snapshot, format](storage::SaveResult result) {
                    auto tab = find(id);
                    if (!tab) return;
-                   tab->target.clear();
                    if (!result) {
+                       tab->target.clear();
                        tab->saving = false;
                        if (result.state == storage::SaveState::CommittedDurabilityUnknown) {
                            tab->uncertain = true;
@@ -220,12 +220,14 @@ void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp
                        tab->conflicted = result.error.code == storage::ErrorCode::Conflict;
                        return;
                    }
-                   tab->path = key(path);
+                   auto previous = std::exchange(tab->path, key(path));
                    tab->title = displayName(path);
                    tab->stamp = std::move(result.stamp);
+                   if (previous != tab->path && conflicted && resolve && conflicted(previous)) resolve(previous, false, [](const std::string&) {});
                    auto complete = [this, id, snapshot, format](const std::string& failure) {
                        auto tab = find(id);
                        if (!tab) return;
+                       tab->target.clear();
                        tab->saving = false;
                        tab->conflicted = conflicted && conflicted(tab->path);
                        tab->persistenceFailed = !failure.empty() || tab->conflicted;

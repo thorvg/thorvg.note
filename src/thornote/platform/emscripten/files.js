@@ -56,8 +56,10 @@ addToLibrary({
                     var conflicts = [];
                     for (var relative of changed) {
                         var known = link.files[relative], disk = await diskFile(link, relative);
-                        if (disk && (!known || (disk.lastModified !== known.modified && !known.force))) {
-                            link.files[relative] = Object.assign({}, known, {conflict: local[relative]});
+                        var missing = !disk && link.kind === 'directory';
+                        var changedOnDisk = disk ? !known || known['missing'] || disk.lastModified !== known.modified : missing && known && known.modified !== undefined;
+                        if (changedOnDisk && !(known && known.force && missing === !!known['missing'])) {
+                            link.files[relative] = Object.assign({}, known, {conflict: local[relative], force: false, 'missing': missing});
                             conflicts.push(relative || linkName(link));
                             continue;
                         }
@@ -204,7 +206,12 @@ addToLibrary({
             var found = locate(path), known = found && found.link.files[found.relative];
             return !!known && known.conflict !== undefined;
         }
+        function removed(path) {
+            var found = locate(path), known = found && found.link.files[found.relative];
+            return !!found && found.link.kind === 'directory' && (!exists(path) || !!(known && known['missing']));
+        }
         function resolve(path, overwrite, done) {
+            var gone = false;
             queue(async function () {
                 var found = locate(path);
                 if (!found) return;
@@ -217,13 +224,21 @@ addToLibrary({
                         throw new Error('Click the page to allow reading "' + linkName(link) + '" from disk');
                     }
                     var file = await diskFile(link, relative), target = mirrorPath(link, relative);
-                    if (!file) throw new Error('The file was removed from disk');
-                    FS.writeFile(target, new Uint8Array(await file.arrayBuffer()));
-                    FS.utime(target, file.lastModified, file.lastModified);
-                    link.files[relative] = {modified: file.lastModified, mtime: modified(target)};
+                    if (file) {
+                        FS.writeFile(target, new Uint8Array(await file.arrayBuffer()));
+                        FS.utime(target, file.lastModified, file.lastModified);
+                        link.files[relative] = {modified: file.lastModified, mtime: modified(target)};
+                    } else {
+                        if (exists(target)) FS.unlink(target);
+                        delete link.files[relative];
+                        gone = true;
+                    }
                 }
                 await saveLinks();
-            }).then(function () { sync(done); }, function (error) { done(message(error)); });
+            }).then(function () {
+                sync(done);
+                if (gone) _thornoteFilesChanged();
+            }, function (error) { done(message(error)); });
         }
         async function refreshLink(link) {
             if (!await permitted(link, false)) {
@@ -269,7 +284,11 @@ addToLibrary({
             for (var relative of Object.keys(link.files)) {
                 if (relative in disk) continue;
                 var path = mirrorPath(link, relative);
-                if (exists(path) && modified(path) === link.files[relative].mtime) FS.unlink(path);
+                if (writing(path)) continue;
+                if (exists(path)) {
+                    if (modified(path) !== link.files[relative].mtime) continue;
+                    FS.unlink(path);
+                }
                 delete link.files[relative];
                 changed = true;
             }
@@ -405,7 +424,7 @@ addToLibrary({
         }).then(function () {
             if (links.length) refresh();
         });
-        return thornoteLinks.state = {sync: sync, locate: locate, conflicted: conflicted, resolve: resolve, chooseFolder: chooseFolder, openFiles: openFiles, savePath: savePath};
+        return thornoteLinks.state = {sync: sync, locate: locate, conflicted: conflicted, removed: removed, resolve: resolve, chooseFolder: chooseFolder, openFiles: openFiles, savePath: savePath};
     },
 
     thornoteFilesWatch__deps: ['$thornoteLinks'],
@@ -424,6 +443,12 @@ addToLibrary({
     thornoteConflicted: function (path) {
         var links = thornoteLinks();
         return !!links && links.conflicted(UTF8ToString(path));
+    },
+
+    thornoteRemoved__deps: ['$thornoteLinks', '$UTF8ToString'],
+    thornoteRemoved: function (path) {
+        var links = thornoteLinks();
+        return !!links && links.removed(UTF8ToString(path));
     },
 
     thornoteLinked__deps: ['$thornoteLinks', '$UTF8ToString'],

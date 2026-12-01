@@ -19,7 +19,10 @@ void browserFilesChanged(std::function<bool(const storage::Path&)> writing, std:
 void browserSync(std::function<void(std::string)> complete);
 // Whether a save found the linked disk file changed since the page last read it.
 bool browserConflicted(const storage::Path&);
+// Whether a linked folder note was removed from disk.
+bool browserRemoved(const storage::Path&);
 // Settles a conflicted linked file: the next sync writes over the disk file, or the disk file replaces the mirror now.
+// A file removed from disk leaves the mirror instead of being replaced.
 void browserResolveConflict(const storage::Path&, bool overwrite, std::function<void(std::string)> complete);
 std::string browserSavePath(std::string_view suggested);
 void browserRestoreFile(storage::RecoverySnapshot& snapshot);

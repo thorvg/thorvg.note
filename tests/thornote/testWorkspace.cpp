@@ -75,6 +75,43 @@ TEST_CASE_FIXTURE(PersistedWorkspace, "a_conflict_another_sync_found_still_reach
     CHECK_FALSE(tab.dirty());
 }
 
+TEST_CASE_FIXTURE(PersistedWorkspace, "saving_as_another_file_settles_the_conflicted_one_from_disk")
+{
+    storage::test::write(directory.file("note.md"), "original");
+    auto id = workspace.open(directory.file("note.md"));
+    REQUIRE(wait([&] { return !workspace.find(id)->loading; }));
+    auto& tab = *workspace.find(id);
+    auto original = tab.path;
+    workspace.conflicted = [&](const storage::Path& path) {
+        return path == original;
+    };
+    std::vector<std::pair<storage::Path, bool>> resolved;
+    workspace.resolve = [&](const storage::Path& path, bool overwrite, auto done) {
+        resolved.emplace_back(path, overwrite);
+        done({});
+    };
+    REQUIRE(tab.document.text("edited"));
+    REQUIRE(workspace.save(id));
+    REQUIRE(wait([&] { return bool(complete); }));
+    complete({});
+    CHECK(tab.conflicted);
+    CHECK(resolved.empty());
+    tab.conflicted = false;
+    complete = {};
+    REQUIRE(workspace.saveAs(id, directory.file("copy.md")));
+    REQUIRE(wait([&] { return bool(complete); }));
+    REQUIRE(resolved.size() == 1);
+    CHECK(resolved[0].first == original);
+    CHECK_FALSE(resolved[0].second);
+    complete("storage full");
+    complete = {};
+    REQUIRE(workspace.save(id));
+    REQUIRE(wait([&] { return bool(complete); }));
+    complete({});
+    CHECK_FALSE(tab.dirty());
+    CHECK(resolved.size() == 1);
+}
+
 TEST_CASE_FIXTURE(PersistedWorkspace, "failed_browser_persistence_remains_modified_and_can_be_retried")
 {
     auto& tab = workspace.create();
@@ -105,8 +142,9 @@ TEST_CASE_FIXTURE(PersistedWorkspace, "a_save_in_flight_names_the_file_it_writes
     CHECK(workspace.writing(directory.file("note.md")));
     CHECK_FALSE(workspace.writing(directory.file("new.md")));
     REQUIRE(wait([&] { return bool(complete); }));
-    CHECK_FALSE(workspace.writing(directory.file("note.md")));
+    CHECK(workspace.writing(directory.file("note.md")));
     complete({});
+    CHECK_FALSE(workspace.writing(directory.file("note.md")));
     complete = {};
     auto& draft = workspace.create();
     REQUIRE(draft.document.text("new note"));
@@ -114,8 +152,9 @@ TEST_CASE_FIXTURE(PersistedWorkspace, "a_save_in_flight_names_the_file_it_writes
     REQUIRE(wait([&] { return workspace.writing(directory.file("new.md")); }));
     CHECK(draft.path.empty());
     REQUIRE(wait([&] { return bool(complete); }));
-    CHECK_FALSE(workspace.writing(directory.file("new.md")));
+    CHECK(workspace.writing(directory.file("new.md")));
     complete({});
+    CHECK_FALSE(workspace.writing(directory.file("new.md")));
 }
 
 TEST_CASE_FIXTURE(PersistedWorkspace, "a_saved_copy_keeps_the_document_on_its_own_file")

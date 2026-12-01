@@ -29,7 +29,7 @@ struct DocumentTab
     uint64_t fontRevision = uint64_t(-1);
     ui::FontId preparedFont = 0;
     storage::Path path;
-    // The file a save in flight writes; the path follows it once the save succeeds.
+    // The destination of a save until both the write and persistence finish.
     storage::Path target;
     storage::FileFormat format, savedFormat;
     storage::DiskStamp stamp;
@@ -63,6 +63,7 @@ public:
     // A record without layouts joins the shown one.
     void restore(SessionDocument);
     bool save(uint64_t id);
+    // A conflicted file the document leaves is reloaded from disk once the new file is written.
     bool saveAs(uint64_t id, const storage::Path&);
     // Saves over the file as it is on disk now, replacing changes made elsewhere.
     bool overwrite(uint64_t id);
