@@ -13,6 +13,9 @@ bool browserFoldersAvailable();
 void browserChooseFolder(std::function<void(const char* const*, const char*)> complete);
 // Whether the path is a linked disk file or folder, or lies inside a linked folder.
 bool browserLinked(const storage::Path&);
+bool browserLinkedFolder(const storage::Path&);
+bool browserUnsynced(const storage::Path&);
+void browserUnlinkFolder(const storage::Path&, bool save, std::function<void(std::string)> complete);
 // Starts watching linked disk files; changed runs when their changes reach the mirrors.
 // A file that writing reports as being saved is left alone; the save then meets its disk change as a conflict.
 void browserFilesChanged(std::function<bool(const storage::Path&)> writing, std::function<void()> changed);

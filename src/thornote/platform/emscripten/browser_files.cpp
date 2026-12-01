@@ -18,6 +18,9 @@ void thornoteResolveConflict(void*, const char*, bool);
 bool thornoteFoldersAvailable();
 void thornoteChooseFolder(void*);
 bool thornoteLinked(const char*);
+bool thornoteLinkedFolder(const char*);
+bool thornoteUnsynced(const char*);
+void thornoteUnlinkFolder(void*, const char*, bool);
 void thornoteOpenFiles(void*);
 char* thornoteSavePath(const char*, size_t);
 void thornoteExport(const char*, size_t, const char*, size_t);
@@ -110,6 +113,21 @@ void browserChooseFolder(std::function<void(const char* const*, const char*)> co
 bool browserLinked(const storage::Path& path)
 {
     return thornoteLinked(utf8(path).c_str());
+}
+
+bool browserLinkedFolder(const storage::Path& path)
+{
+    return thornoteLinkedFolder(utf8(path).c_str());
+}
+
+bool browserUnsynced(const storage::Path& path)
+{
+    return thornoteUnsynced(utf8(path).c_str());
+}
+
+void browserUnlinkFolder(const storage::Path& path, bool save, std::function<void(std::string)> complete)
+{
+    thornoteUnlinkFolder(new std::function<void(std::string)>(std::move(complete)), utf8(path).c_str(), save);
 }
 
 void browserFilesChanged(std::function<bool(const storage::Path&)> writing, std::function<void()> changed)

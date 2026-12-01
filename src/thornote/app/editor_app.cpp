@@ -52,6 +52,11 @@ constexpr MarkdownCommand markdownCommands[] = {
     {"markdown.heading5", "Toggle heading 5", '5', Modifier::Alt, Format::Heading, 5},
     {"markdown.heading6", "Toggle heading 6", '6', Modifier::Alt, Format::Heading, 6},
 };
+
+bool inside(const storage::Path& folder, const storage::Path& path)
+{
+    return std::mismatch(folder.begin(), folder.end(), path.begin(), path.end()).first == folder.end();
+}
 }  // namespace
 
 bool EditorApp::markdownShortcut(const KeyEvent& event)
@@ -174,6 +179,14 @@ EditorApp::EditorApp(const std::function<void()>& wake, const storage::Path& set
     };
     workspace.fileWritten = browserWrite;
     workspace.fileRemoved = browserRemove;
+    linkedFolder = browserLinkedFolder;
+    unsyncedFolder = browserUnsynced;
+    unlinkFolder = [wake](const storage::Path& path, bool save, auto complete) {
+        browserUnlinkFolder(path, save, [complete = std::move(complete), wake](std::string error) {
+            complete(std::move(error));
+            if (wake) wake();
+        });
+    };
     workspace.conflicted = browserConflicted;
     workspace.resolve = [wake](const storage::Path& path, bool overwrite, auto complete) {
         browserResolveConflict(path, overwrite, [complete = std::move(complete), wake](std::string error) {
@@ -560,14 +573,7 @@ void EditorApp::registerCommands()
         layout().sidebar = true; commandList = !commandList;
         if (commandList) { focusEditor(false); context.focus("sidebar/commands/search"); }
         else focusEditor(true); }, [this] { return !layoutScript.enabled() || layoutScript.hasView(composition, "documents"); }, "This layout has no navigation view; use the Command Palette or edit the layout script");
-    add("folder.remove", "Remove folder from Note", "Folders", "", [this] {
-        auto selected = collection.compare(0, 7, "folder:") == 0 ? recent.rootDirectory(utf8Path(collection.substr(7))) : storage::Path{};
-        recent.removeDirectory(menuFolder);
-        if (recent.directories.empty()) folderWorkspace = false;
-        if (selected == menuFolder || collection == "folder:" + utf8(menuFolder)) collection = "all";
-        collectionOffset = 0;
-        noteFileScroll = 0;
-        refreshNoteFiles(true); }, [this] { return !menuFolder.empty(); }, "Right-click a folder in Note to choose an item");
+    add("folder.remove", "Close folder", "Folders", "", [this] { requestCloseFolder(); }, [this] { return !menuFolder.empty() && !unlinking; }, "Right-click a folder in Note to choose an item");
     add("folder.open", "Open folder...", "Folders", "", [this, pickFolder] { pickFolder(recent.directories.empty() ? storage::Path{} : recent.directories.front(), [this](const storage::Path& path) { openPath(path); }); }, [this] { return chooseFolder && !dialog; }, "Turned off in this layout, or no folder dialog is available");
     add("view.lineNumbers.toggle", "Toggle line numbers", "View", "", [this] { layout().lineNumbers = !layout().lineNumbers; applyAppearance(); });
     add("layout.memo", "Use Memo layout", "Layout", "", [this] { setLayout(Layout::Memo); });
@@ -799,6 +805,94 @@ void EditorApp::finishDelete(uint64_t id)
     context.focus("prompt/confirm");
 }
 
+void EditorApp::requestCloseFolder()
+{
+    auto folder = menuFolder;
+    workspace.error.clear();
+    if (!linkedFolder || !linkedFolder(folder)) {
+        forgetFolder(folder);
+        return;
+    }
+    auto unsaved = unsyncedFolder(folder);
+    for (const auto& tab : workspace.documents()) {
+        if (!inside(folder, tab->path)) continue;
+        if (tab->busy()) {
+            workspace.error = "Wait for the notes in this folder to finish saving.";
+            return;
+        }
+        unsaved |= tab->dirty();
+    }
+    promptFolder = folder;
+    if (!unsaved) {
+        unlink(false);
+        return;
+    }
+    prompt = Prompt::CloseFolder;
+    focusEditor(false);
+    context.focus("prompt/cancel");
+}
+
+void EditorApp::closeFolder(bool save)
+{
+    workspace.error.clear();
+    if (!save) {
+        unlink(false);
+        return;
+    }
+    unlinking = true;
+    for (const auto& tab : workspace.documents())
+        if (inside(promptFolder, tab->path) && tab->dirty()) savingFolder |= workspace.save(tab->id);
+    if (!savingFolder) unlinkSaved();
+}
+
+void EditorApp::unlinkSaved()
+{
+    savingFolder = false;
+    for (const auto& tab : workspace.documents()) {
+        if (inside(promptFolder, tab->path) && tab->dirty() && !tab->persistenceFailed) {
+            if (workspace.error.empty()) workspace.error = "Could not save every note in this folder.";
+            unlinking = false;
+            return;
+        }
+    }
+    unlink(true);
+}
+
+void EditorApp::unlink(bool save)
+{
+    auto folder = promptFolder;
+    auto close = [this, folder] {
+        std::vector<uint64_t> open;
+        for (const auto& tab : workspace.documents()) {
+            if (!inside(folder, tab->path)) continue;
+            tab->layouts = 0;
+            open.push_back(tab->id);
+        }
+        for (auto id : open)
+            workspace.close(id, true);
+        forgetFolder(folder);
+        if (prompt == Prompt::CloseFolder) cancelPrompt();
+    };
+    if (save) unlinking = true;
+    else close();
+    unlinkFolder(folder, save, [this, save, close](std::string error) {
+        if (save) unlinking = false;
+        if (!error.empty()) workspace.error = std::move(error);
+        else if (save) close();
+    });
+}
+
+void EditorApp::forgetFolder(const storage::Path& folder)
+{
+    auto selected = collection.compare(0, 7, "folder:") == 0 ? recent.rootDirectory(utf8Path(collection.substr(7))) : storage::Path{};
+    recent.removeDirectory(folder);
+    if (recent.directories.empty()) folderWorkspace = false;
+    if (selected == folder || collection == "folder:" + utf8(folder)) collection = "all";
+    collectionOffset = 0;
+    noteFileScroll = 0;
+    refreshNoteFiles(true);
+}
+
 void EditorApp::requestQuit()
 {
     if (!menu.empty()) closeMenu();
@@ -878,6 +972,10 @@ bool EditorApp::update()
             changed = true;
         }
     }
+    if (savingFolder && std::none_of(workspace.documents().begin(), workspace.documents().end(), [this](const auto& tab) { return inside(promptFolder, tab->path) && tab->busy(); })) {
+        unlinkSaved();
+        changed = true;
+    }
     if (prompt == Prompt::None && !dialog && !palette && menu.empty()) {
         for (const auto& document : workspace.documents()) {
             if (!document->conflicted || document->busy()) continue;
@@ -917,20 +1015,21 @@ void EditorApp::drawPrompt(ui::Rect viewport)
 {
     auto tab = workspace.find(promptTarget);
     auto trashed = prompt == Prompt::Trashed;
-    if (!tab && !trashed) {
+    auto closingFolder = prompt == Prompt::CloseFolder;
+    if (!tab && !trashed && !closingFolder) {
         cancelPrompt();
         return;
     }
     auto renaming = prompt == Prompt::Rename;
     auto deleting = prompt == Prompt::Delete;
     auto conflict = prompt == Prompt::Conflict;
-    context.modal(renaming ? "prompt/name" : trashed ? "prompt/confirm"
-                      : deleting || conflict         ? "prompt/cancel"
-                                                     : "prompt/save",
-                  [this] { if (!waitingSave && !dialog) cancelPrompt(); });
+    context.modal(renaming ? "prompt/name" : trashed          ? "prompt/confirm"
+                      : deleting || conflict || closingFolder ? "prompt/cancel"
+                                                              : "prompt/save",
+                  [this] { if (!waitingSave && !dialog && !unlinking) cancelPrompt(); });
     context.rect(viewport, {0, 0, 0, 150});
     context.control("prompt/backdrop", viewport, {}, true, ui::ControlFlag::None);
-    auto panelWidth = renaming || deleting || trashed ? std::min(540.0f, viewport.w - 16) : 540.0f;
+    auto panelWidth = renaming || deleting || trashed || closingFolder ? std::min(540.0f, viewport.w - 16) : 540.0f;
     ui::Rect panel{(viewport.w - panelWidth) / 2, (viewport.h - 200) / 2, panelWidth, 200};
     context.rect(panel, theme.surface, theme.radius, theme.border);
     if (trashed) {
@@ -940,6 +1039,21 @@ void EditorApp::drawPrompt(ui::Rect viewport)
         context.text({panel.x + 22, panel.y + 69, contentWidth, 26}, context.elideText("Turn on Show hidden files and folders in Settings to list it.", contentWidth, 12), theme.muted, 12);
         auto buttonWidth = std::min(150.0f, contentWidth);
         ui::button(context, "prompt/confirm", {panel.x + panel.w - 22 - buttonWidth, panel.y + 145, buttonWidth, 34}, "OK", [this] { cancelPrompt(); }, {.style = ui::ButtonStyle::Primary});
+        return;
+    }
+    if (closingFolder) {
+        auto contentWidth = panel.w - 44;
+        context.text({panel.x + 22, panel.y + 16, contentWidth, 28}, "Save changes to disk?", theme.text, 16, true);
+        context.text({panel.x + 22, panel.y + 45, contentWidth, 22}, context.elideText(displayName(promptFolder), contentWidth, 12), theme.muted, 12);
+        context.text({panel.x + 22, panel.y + 69, contentWidth, 26}, unlinking ? "Saving..." : "Some notes in this folder have not reached the disk yet.", theme.muted, 12);
+        if (!workspace.error.empty()) context.text({panel.x + 22, panel.y + 103, contentWidth, 26}, context.elideText(workspace.error, contentWidth, 11), theme.danger, 11);
+        auto buttonWidth = std::min(150.0f, (contentWidth - 16) / 3);
+        promptSave = {panel.x + panel.w - 22 - buttonWidth * 3 - 16, panel.y + 145, buttonWidth, 34};
+        promptDiscard = {promptSave.x + buttonWidth + 8, promptSave.y, buttonWidth, 34};
+        promptCancel = {promptDiscard.x + buttonWidth + 8, promptSave.y, buttonWidth, 34};
+        ui::button(context, "prompt/save", promptSave, "Save to Disk", [this] { closeFolder(true); }, {.style = ui::ButtonStyle::Primary, .enabled = !unlinking});
+        ui::button(context, "prompt/discard", promptDiscard, "Discard", [this] { closeFolder(false); }, {.enabled = !unlinking});
+        ui::button(context, "prompt/cancel", promptCancel, "Cancel", [this] { cancelPrompt(); }, {.enabled = !unlinking});
         return;
     }
     if (renaming || deleting) {

@@ -108,7 +108,7 @@ local definition = {
         ui.view {id = "caption", source = memo and "window-tabs" or "window-drag"},
         group("right", right),
         ui.menu {id = "folder-menu", visible = false, compact = true, items = {
-          {text = "Remove", command = "folder.remove"},
+          {text = "Close Folder", command = "folder.remove"},
         }},
         ui.menu {id = "note-menu", visible = false, compact = true, items = {
           {text = "Export Note", command = "file.export"},

@@ -179,8 +179,8 @@ addToLibrary({
                 });
             } finally { db.close(); }
         }
-        function saveLinks() {
-            var value = links.map(function (link) { return {path: link.path, handle: link.handle, kind: link.kind, files: link.files, version: 2}; });
+        function saveLinks(list) {
+            var value = (list || links).map(function (link) { return {path: link.path, handle: link.handle, kind: link.kind, files: link.files, version: 2}; });
             return transact('readwrite', function (store) { return store.put(value, root); });
         }
         function reconcile(link) {
@@ -229,13 +229,51 @@ addToLibrary({
             var found = locate(path), known = found && found.link.files[found.relative];
             if (!known) return;
             known.write = modified(path);
-            queue(saveLinks).catch(function () {});
+            queue(function () { return saveLinks(); }).catch(function () {});
         }
         function remove(path) {
             var found = locate(path), known = found && found.link.files[found.relative];
             if (!known) return;
             known.remove = true;
-            queue(saveLinks).catch(function () {});
+            queue(function () { return saveLinks(); }).catch(function () {});
+        }
+        function linkedFolder(path) {
+            try { path = FS.analyzePath(path).path || path; } catch (error) {}
+            return links.find(function (link) { return link.kind === 'directory' && link.path === path; });
+        }
+        function unsynced(link) {
+            var local = mirrorFiles(link);
+            return Object.keys(local).some(function (relative) {
+                var known = link.files[relative];
+                return !known || known.write === local[relative];
+            }) || Object.keys(link.files).some(function (relative) { return link.files[relative].remove && !(relative in local); });
+        }
+        function erase(path) {
+            if (!FS.isDir(FS.stat(path).mode)) return FS.unlink(path);
+            FS.readdir(path).forEach(function (name) {
+                if (name !== '.' && name !== '..') erase(path + '/' + name);
+            });
+            FS.rmdir(path);
+        }
+        function detach(link, done) {
+            queue(async function () {
+                var rest = links.filter(function (other) { return other !== link; });
+                await saveLinks(rest);
+                links = rest;
+                if (exists(link.path)) erase(link.path);
+            }).then(function () { sync(done); }, function (error) { done(message(error)); });
+        }
+        function unlinkFolder(path, save, done) {
+            var link = linkedFolder(path);
+            if (!link) return done('');
+            if (!save) return detach(link, done);
+            sync(function (error) {
+                if (links.indexOf(link) < 0) return done('');
+                if (!unsynced(link)) return detach(link, done);
+                if (error) return done(error);
+                var conflicts = Object.keys(link.files).filter(function (relative) { return link.files[relative].conflict !== undefined; });
+                done(conflicts.length ? 'Changed on disk in "' + linkName(link) + '": ' + conflicts.join(', ') : 'Some notes in "' + linkName(link) + '" could not be saved to disk');
+            }, true);
         }
         function resolve(path, overwrite, done) {
             var gone = false;
@@ -452,7 +490,7 @@ addToLibrary({
         }).then(function () {
             if (links.length) refresh();
         });
-        return thornoteLinks.state = {sync: sync, write: write, remove: remove, locate: locate, conflicted: conflicted, removed: removed, resolve: resolve, chooseFolder: chooseFolder, openFiles: openFiles, savePath: savePath};
+        return thornoteLinks.state = {sync: sync, write: write, remove: remove, locate: locate, linkedFolder: linkedFolder, unsynced: unsynced, unlinkFolder: unlinkFolder, conflicted: conflicted, removed: removed, resolve: resolve, chooseFolder: chooseFolder, openFiles: openFiles, savePath: savePath};
     },
 
     thornoteFilesWatch__deps: ['$thornoteLinks'],
@@ -495,6 +533,25 @@ addToLibrary({
     thornoteLinked: function (path) {
         var links = thornoteLinks();
         return !!links && !!links.locate(UTF8ToString(path));
+    },
+
+    thornoteLinkedFolder__deps: ['$thornoteLinks', '$UTF8ToString'],
+    thornoteLinkedFolder: function (path) {
+        var links = thornoteLinks();
+        return !!links && !!links.linkedFolder(UTF8ToString(path));
+    },
+
+    thornoteUnsynced__deps: ['$thornoteLinks', '$UTF8ToString'],
+    thornoteUnsynced: function (path) {
+        var links = thornoteLinks(), link = links && links.linkedFolder(UTF8ToString(path));
+        return !!link && links.unsynced(link);
+    },
+
+    thornoteUnlinkFolder__deps: ['$thornoteLinks', '$thornoteSynced', '$UTF8ToString'],
+    thornoteUnlinkFolder: function (callback, path, save) {
+        var links = thornoteLinks();
+        if (!links) return thornoteSynced(callback, '');
+        links.unlinkFolder(UTF8ToString(path), !!save, function (error) { thornoteSynced(callback, error); });
     },
 
     thornoteResolveConflict__deps: ['$thornoteLinks', '$thornoteSynced', '$UTF8ToString'],

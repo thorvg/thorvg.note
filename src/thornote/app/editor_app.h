@@ -85,7 +85,8 @@ private:
         Rename,
         Delete,
         Conflict,
-        Trashed
+        Trashed,
+        CloseFolder
     };
     void registerCommands();
     void focusEditor(bool focus);
@@ -95,6 +96,11 @@ private:
     size_t documentCount() const;
     void requestClose(uint64_t id);
     void requestQuit();
+    void requestCloseFolder();
+    void closeFolder(bool save);
+    void unlinkSaved();
+    void unlink(bool save);
+    void forgetFolder(const storage::Path&);
     // A relative path when the document has no file.
     storage::Path suggestedSavePath(uint64_t id) const;
     void save(uint64_t id, bool saveAs = false);
@@ -168,6 +174,8 @@ private:
     static uint64_t now() { return uint64_t(ui::frameTime() * 1000); }
 
     std::function<void(uint64_t)> exportFile;
+    std::function<bool(const storage::Path&)> linkedFolder, unsyncedFolder;
+    std::function<void(const storage::Path&, bool save, std::function<void(std::string)>)> unlinkFolder;
     ThemeProfiles themeProfiles;
     ui::Theme theme;
     struct ThemeTransition
@@ -240,7 +248,7 @@ private:
     Layout composition = Layout::Memo;
     std::array<LayoutState, layoutCount> layouts = defaultLayouts;
     std::string menu, menuRoot;
-    storage::Path menuFolder;
+    storage::Path menuFolder, promptFolder;
     std::vector<storage::Path> moveFolders;
     std::optional<ui::Rect> contextMenuAnchor;
     ui::MenuDefinition menuDefinition;
@@ -259,7 +267,7 @@ private:
     bool dark = false, commandList = false, palette = false, dialog = false;
     // Whether the visible document editor owns keyboard input; mirrors the context focus on "editor".
     bool editorFocus = false;
-    bool composing = false, exiting = false, waitingSave = false;
+    bool composing = false, exiting = false, waitingSave = false, unlinking = false, savingFolder = false;
     std::string suppressedInputText;
     bool suppressKeyText = false, textInputShift = false;
     uint64_t paletteTarget = 0, lastActive = 0, promptTarget = 0;

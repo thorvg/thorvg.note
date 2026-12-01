@@ -76,6 +76,23 @@ public:
     std::optional<ui::MenuDefinition> menuDefinition(std::string_view id) const { return app->layoutScript.menu(id); }
     void activate(uint64_t id) { app->activateDocument(id); }
     void openNoteMenu(uint64_t id) { app->openNoteMenu(id, {20, 20, 1, 1}); }
+    bool closeFolderPrompt() const { return app->prompt == EditorApp::Prompt::CloseFolder; }
+    const std::vector<storage::Path>& folders() const { return app->recent.directories; }
+    bool listed(const storage::Path& path) const { return std::find(folders().begin(), folders().end(), path) != folders().end(); }
+
+    void closeFolder(const storage::Path& path)
+    {
+        app->menuFolder = path;
+        REQUIRE(run("folder.remove"));
+        draw();
+    }
+
+    void linkFolders(std::function<bool(const storage::Path&)> linked, std::function<bool(const storage::Path&)> unsynced, std::function<void(const storage::Path&, bool, std::function<void(std::string)>)> unlink)
+    {
+        app->linkedFolder = std::move(linked);
+        app->unsyncedFolder = std::move(unsynced);
+        app->unlinkFolder = std::move(unlink);
+    }
     // An installed copy of the bundled layouts can predate the source tree.
     bool useSourceLayouts()
     {
@@ -1160,6 +1177,188 @@ TEST_CASE_FIXTURE(EditorTest, "file_commands_keep_the_buffer_on_rename_and_confi
     CHECK_FALSE(std::filesystem::exists(destination));
     CHECK_FALSE(app->workspace.find(id));
     CHECK(app->workspace.trashed.empty());
+}
+
+TEST_CASE_FIXTURE(EditorTest, "closing_a_linked_folder_asks_to_save_or_discard_what_has_not_reached_disk")
+{
+    storage::test::Directory directory;
+    std::filesystem::create_directory(directory.path / "linked");
+    app->openPath(directory.path / "linked");
+    REQUIRE(useSourceLayouts());
+    auto linked = folders().front();
+    std::vector<bool> unlinked;
+    std::function<void(std::string)> finish;
+    linkFolders([&](const storage::Path& path) { return path == linked; }, [](const storage::Path&) { return true; },
+                [&](const storage::Path& path, bool save, std::function<void(std::string)> complete) {
+                    CHECK(path == linked);
+                    unlinked.push_back(save);
+                    finish = std::move(complete);
+                });
+
+    closeFolder(linked);
+    REQUIRE(closeFolderPrompt());
+    CHECK(unlinked.empty());
+    click(promptButtons()[2]);
+    CHECK_FALSE(closeFolderPrompt());
+    CHECK(listed(linked));
+
+    closeFolder(linked);
+    click(promptButtons()[0]);
+    REQUIRE(unlinked == std::vector<bool>{true});
+    CHECK(listed(linked));
+    finish("Changed on disk");
+    draw();
+    CHECK(closeFolderPrompt());
+    CHECK(app->workspace.error == "Changed on disk");
+    CHECK(listed(linked));
+
+    click(promptButtons()[1]);
+    REQUIRE(unlinked == std::vector<bool>{true, false});
+    CHECK_FALSE(closeFolderPrompt());
+    CHECK_FALSE(listed(linked));
+    finish("");
+    draw();
+    CHECK_FALSE(listed(linked));
+}
+
+TEST_CASE_FIXTURE(EditorTest, "closing_a_linked_folder_saves_its_unsaved_notes_before_they_leave")
+{
+    storage::test::Directory directory;
+    std::filesystem::create_directory(directory.path / "linked");
+    std::filesystem::create_directory(directory.path / "local");
+    storage::test::write(directory.path / "linked" / "note.md", "linked");
+    storage::test::write(directory.path / "local" / "note.md", "local");
+    app->openPath(directory.path / "local");
+    app->openPath(directory.path / "linked");
+    REQUIRE(useSourceLayouts());
+    auto linked = folders()[0], local = folders()[1];
+    auto inside = app->workspace.open(linked / "note.md", false);
+    auto outside = app->workspace.open(local / "note.md", false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    std::vector<bool> unlinked;
+    std::function<void(std::string)> finish;
+    linkFolders([&](const storage::Path& path) { return path == linked; }, [](const storage::Path&) { return false; },
+                [&](const storage::Path&, bool save, std::function<void(std::string)> complete) {
+                    unlinked.push_back(save);
+                    finish = std::move(complete);
+                });
+
+    std::string error;
+    REQUIRE(app->workspace.find(inside)->editor.insert("unsaved ", error));
+    closeFolder(linked);
+    REQUIRE(closeFolderPrompt());
+    CHECK(unlinked.empty());
+    click(promptButtons()[0]);
+    REQUIRE(wait([&] { return !unlinked.empty(); }));
+    CHECK(unlinked == std::vector<bool>{true});
+    CHECK(storage::test::read(linked / "note.md") == "unsaved linked");
+    CHECK(app->workspace.find(inside));
+    finish("");
+    draw();
+    CHECK_FALSE(closeFolderPrompt());
+    CHECK_FALSE(app->workspace.find(inside));
+    CHECK(app->workspace.find(outside));
+    CHECK_FALSE(listed(linked));
+
+    closeFolder(local);
+    CHECK(unlinked.size() == 1);
+    CHECK(app->workspace.find(outside));
+    CHECK_FALSE(listed(local));
+}
+
+TEST_CASE_FIXTURE(EditorTest, "closing_a_linked_folder_discards_its_unsaved_notes_or_closes_saved_ones")
+{
+    storage::test::Directory directory;
+    std::filesystem::create_directory(directory.path / "linked");
+    storage::test::write(directory.path / "linked" / "note.md", "linked");
+    app->openPath(directory.path / "linked");
+    REQUIRE(useSourceLayouts());
+    auto linked = folders().front();
+    auto id = app->workspace.open(linked / "note.md", false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    std::vector<bool> unlinked;
+    std::function<void(std::string)> finish;
+    linkFolders([&](const storage::Path& path) { return path == linked; }, [](const storage::Path&) { return false; },
+                [&](const storage::Path&, bool save, std::function<void(std::string)> complete) {
+                    unlinked.push_back(save);
+                    finish = std::move(complete);
+                });
+
+    std::string error;
+    REQUIRE(app->workspace.find(id)->editor.insert("unsaved ", error));
+    closeFolder(linked);
+    REQUIRE(closeFolderPrompt());
+    click(promptButtons()[1]);
+    REQUIRE(unlinked == std::vector<bool>{false});
+    CHECK_FALSE(closeFolderPrompt());
+    CHECK_FALSE(app->workspace.find(id));
+    CHECK_FALSE(listed(linked));
+    finish("");
+    draw();
+    CHECK(storage::test::read(linked / "note.md") == "linked");
+
+    app->openPath(linked);
+    id = app->workspace.open(linked / "note.md", false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    closeFolder(linked);
+    CHECK_FALSE(closeFolderPrompt());
+    REQUIRE(unlinked == std::vector<bool>{false, false});
+    CHECK_FALSE(app->workspace.find(id));
+    CHECK_FALSE(listed(linked));
+    finish("Could not forget the folder");
+    draw();
+    CHECK(app->workspace.error == "Could not forget the folder");
+}
+
+TEST_CASE_FIXTURE(EditorTest, "closing_a_linked_folder_closes_its_notes_in_every_layout")
+{
+    storage::test::Directory directory;
+    std::filesystem::create_directory(directory.path / "linked");
+    storage::test::write(directory.path / "linked" / "note.md", "linked");
+    app->openPath(directory.path / "linked");
+    REQUIRE(useSourceLayouts());
+    app->setLayout(tn::Layout::Note);
+    auto linked = folders().front();
+    std::vector<bool> unlinked;
+    std::function<void(std::string)> finish;
+    linkFolders([&](const storage::Path& path) { return path == linked; }, [](const storage::Path&) { return false; },
+                [&](const storage::Path&, bool save, std::function<void(std::string)> complete) {
+                    unlinked.push_back(save);
+                    finish = std::move(complete);
+                });
+    auto share = [&] {
+        auto id = app->workspace.open(linked / "note.md", false);
+        REQUIRE(wait([&] { return !app->workspace.busy(); }));
+        app->setLayout(tn::Layout::Memo);
+        app->setLayout(tn::Layout::Note);
+        REQUIRE(app->workspace.find(id)->in(tn::Layout::Memo));
+        REQUIRE(app->workspace.find(id)->in(tn::Layout::Note));
+        std::string error;
+        REQUIRE(app->workspace.find(id)->editor.insert("unsaved ", error));
+        return id;
+    };
+
+    auto id = share();
+    closeFolder(linked);
+    REQUIRE(closeFolderPrompt());
+    click(promptButtons()[1]);
+    REQUIRE(unlinked == std::vector<bool>{false});
+    CHECK_FALSE(app->workspace.find(id));
+    finish("");
+    draw();
+
+    app->openPath(linked);
+    app->setLayout(tn::Layout::Note);
+    id = share();
+    closeFolder(linked);
+    REQUIRE(closeFolderPrompt());
+    click(promptButtons()[0]);
+    REQUIRE(wait([&] { return unlinked.size() == 2; }));
+    CHECK(unlinked.back());
+    finish("");
+    draw();
+    CHECK_FALSE(app->workspace.find(id));
+    CHECK(storage::test::read(linked / "note.md") == "unsaved linked");
 }
 
 TEST_CASE_FIXTURE(EditorTest, "memo_title_bar_drags_above_its_row")
