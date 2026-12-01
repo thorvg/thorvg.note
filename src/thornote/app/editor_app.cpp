@@ -172,6 +172,8 @@ EditorApp::EditorApp(const std::function<void()>& wake, const storage::Path& set
             if (wake) wake();
         });
     };
+    workspace.fileWritten = browserWrite;
+    workspace.fileRemoved = browserRemove;
     workspace.conflicted = browserConflicted;
     workspace.resolve = [wake](const storage::Path& path, bool overwrite, auto complete) {
         browserResolveConflict(path, overwrite, [complete = std::move(complete), wake](std::string error) {

@@ -10,6 +10,8 @@ char* thornoteRecoveryAdd(void*, const char*, const char*, const char*, unsigned
 void thornoteRecoverySubmit(void*, const char*);
 void thornoteFilesWatch();
 void thornoteSync(void*);
+void thornoteWrite(const char*);
+void thornoteRemove(const char*);
 bool thornoteConflicted(const char*);
 bool thornoteRemoved(const char*);
 void thornoteResolveConflict(void*, const char*, bool);
@@ -120,6 +122,16 @@ void browserFilesChanged(std::function<bool(const storage::Path&)> writing, std:
 void browserSync(std::function<void(std::string)> complete)
 {
     thornoteSync(new std::function<void(std::string)>(std::move(complete)));
+}
+
+void browserWrite(const storage::Path& path)
+{
+    thornoteWrite(utf8(path).c_str());
+}
+
+void browserRemove(const storage::Path& path)
+{
+    thornoteRemove(utf8(path).c_str());
 }
 
 bool browserConflicted(const storage::Path& path)

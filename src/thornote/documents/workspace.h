@@ -91,6 +91,8 @@ public:
     bool writing(const storage::Path&) const;
     std::string error, message;
     std::function<void(const storage::Path&, bool saved)> fileAccessed;
+    std::function<void(const storage::Path&)> fileWritten;
+    std::function<void(const storage::Path&)> fileRemoved;
     // A backend can defer save completion until its durable storage has synchronized.
     std::function<void(std::function<void(std::string)>)> persist;
     // Whether a persist left the file in conflict with its copy elsewhere, even one that reported no failure.

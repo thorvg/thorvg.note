@@ -39,6 +39,7 @@ ThorNoteLink.prototype.path;
 ThorNoteLink.prototype.handle;
 ThorNoteLink.prototype.kind;
 ThorNoteLink.prototype.files;
+ThorNoteLink.prototype.version;
 
 /** @record */
 function ThorNoteLinkedFile() {}
@@ -46,6 +47,8 @@ ThorNoteLinkedFile.prototype.modified;
 ThorNoteLinkedFile.prototype.mtime;
 ThorNoteLinkedFile.prototype.conflict;
 ThorNoteLinkedFile.prototype.force;
+ThorNoteLinkedFile.prototype.write;
+ThorNoteLinkedFile.prototype.remove;
 
 /** @record */
 function ThorNoteFileSystemHandle() {}

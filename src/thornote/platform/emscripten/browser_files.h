@@ -17,6 +17,8 @@ bool browserLinked(const storage::Path&);
 // A file that writing reports as being saved is left alone; the save then meets its disk change as a conflict.
 void browserFilesChanged(std::function<bool(const storage::Path&)> writing, std::function<void()> changed);
 void browserSync(std::function<void(std::string)> complete);
+void browserWrite(const storage::Path&);
+void browserRemove(const storage::Path&);
 // Whether a save found the linked disk file changed since the page last read it.
 bool browserConflicted(const storage::Path&);
 // Whether a linked folder note was removed from disk.

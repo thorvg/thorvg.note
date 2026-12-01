@@ -223,6 +223,7 @@ void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp
                    auto previous = std::exchange(tab->path, key(path));
                    tab->title = displayName(path);
                    tab->stamp = std::move(result.stamp);
+                   if (fileWritten) fileWritten(tab->path);
                    if (previous != tab->path && conflicted && resolve && conflicted(previous)) resolve(previous, false, [](const std::string&) {});
                    auto complete = [this, id, snapshot, format](const std::string& failure) {
                        auto tab = find(id);
@@ -412,9 +413,11 @@ bool Workspace::relocate(uint64_t id, const storage::Path& target, bool rename)
     }
     error.clear();
     auto done = rename ? "Renamed to " + displayName(destination) : "Moved to " + displayName(destination.parent_path());
+    if (fileRemoved) fileRemoved(tab->path);
     tab->path = std::move(destination);
     tab->title = displayName(tab->path);
     tab->stamp = std::move(result.value);
+    if (fileWritten) fileWritten(tab->path);
     if (persist) {
         tab->saving = true;
         persist([this, id, rename, done = std::move(done)](const std::string& failure) {
@@ -441,6 +444,8 @@ bool Workspace::remove(uint64_t id)
     }
     error.clear();
     trashed = std::move(removed.value);
+    if (fileRemoved) fileRemoved(tab->path);
+    if (fileWritten && !trashed.empty()) fileWritten(trashed);
     auto complete = [this, id, trash = useTrash](const std::string& failure) {
         auto tab = find(id);
         tab->saving = false;

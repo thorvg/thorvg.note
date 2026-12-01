@@ -204,6 +204,94 @@ TEST_CASE_FIXTURE(PersistedWorkspace, "a_moved_note_keeps_its_tab_and_saves_in_t
     CHECK(storage::test::read(directory.file("note.md")) == "taken");
 }
 
+TEST_CASE_FIXTURE(PersistedWorkspace, "a_deleted_renamed_or_moved_file_is_named_before_storage_synchronizes")
+{
+    auto folder = directory.path / "folder";
+    std::filesystem::create_directory(folder);
+    storage::test::write(directory.file("note.md"), "note");
+    auto id = workspace.open(directory.file("note.md"));
+    REQUIRE(wait([&] { return !workspace.find(id)->loading; }));
+    auto original = workspace.find(id)->path;
+    std::vector<storage::Path> removed;
+    workspace.fileRemoved = [&](const storage::Path& path) {
+        CHECK_FALSE(complete);
+        removed.push_back(path);
+    };
+    SUBCASE("deleted")
+    {
+        workspace.useTrash = false;
+        REQUIRE(workspace.remove(id));
+    }
+    SUBCASE("renamed")
+    {
+        REQUIRE(workspace.rename(id, "renamed.md"));
+    }
+    SUBCASE("moved")
+    {
+        storage::test::write(folder / "note.md", "taken");
+        CHECK_FALSE(workspace.move(id, folder));
+        CHECK(removed.empty());
+        std::filesystem::remove(folder / "note.md");
+        REQUIRE(workspace.move(id, folder));
+    }
+    REQUIRE(removed.size() == 1);
+    CHECK(removed[0] == original);
+    CHECK(complete);
+}
+
+TEST_CASE_FIXTURE(PersistedWorkspace, "a_written_file_is_named_before_storage_synchronizes")
+{
+    auto folder = directory.path / "folder";
+    std::filesystem::create_directory(folder);
+    storage::test::write(directory.file("note.md"), "note");
+    auto id = workspace.open(directory.file("note.md"));
+    REQUIRE(wait([&] { return !workspace.find(id)->loading; }));
+    auto& tab = *workspace.find(id);
+    std::vector<storage::Path> written;
+    workspace.fileWritten = [&](const storage::Path& path) {
+        CHECK_FALSE(complete);
+        written.push_back(path);
+    };
+    SUBCASE("saved")
+    {
+        REQUIRE(tab.document.text("edited"));
+        REQUIRE(workspace.save(id));
+        REQUIRE(wait([&] { return bool(complete); }));
+    }
+    SUBCASE("saved as another file")
+    {
+        REQUIRE(workspace.saveAs(id, directory.file("copy.md")));
+        REQUIRE(wait([&] { return bool(complete); }));
+    }
+    SUBCASE("renamed")
+    {
+        REQUIRE(workspace.rename(id, "renamed.md"));
+    }
+    SUBCASE("moved")
+    {
+        REQUIRE(workspace.move(id, folder));
+    }
+    SUBCASE("not saved")
+    {
+        storage::test::write(directory.file("note.md"), "changed elsewhere");
+        REQUIRE(tab.document.text("edited"));
+        REQUIRE(workspace.save(id));
+        REQUIRE(wait([&] { return !tab.saving; }));
+        CHECK(written.empty());
+        return;
+    }
+    SUBCASE("deleted for good")
+    {
+        workspace.useTrash = false;
+        REQUIRE(workspace.remove(id));
+        CHECK(written.empty());
+        return;
+    }
+    REQUIRE(written.size() == 1);
+    CHECK(written[0] == tab.path);
+    CHECK(std::filesystem::exists(written[0]));
+}
+
 TEST_CASE_FIXTURE(PersistedWorkspace, "opening_documents_keeps_the_current_document_until_ready")
 {
     auto previous = workspace.create().id;

@@ -45,9 +45,9 @@ addToLibrary({
                     var local = mirrorFiles(link);
                     var changed = Object.keys(local).filter(function (relative) {
                         var known = link.files[relative];
-                        return !known || (known.mtime !== local[relative] && known.conflict !== local[relative]);
+                        return !known || (known.write === local[relative] && known.conflict !== local[relative]);
                     });
-                    var removed = Object.keys(link.files).filter(function (relative) { return !(relative in local); });
+                    var removed = Object.keys(link.files).filter(function (relative) { return link.files[relative].remove && !(relative in local); });
                     if (!changed.length && !removed.length) continue;
                     if (!await permitted(link, false)) {
                         reconnect();
@@ -59,7 +59,7 @@ addToLibrary({
                         var missing = !disk && link.kind === 'directory';
                         var changedOnDisk = disk ? !known || known['missing'] || disk.lastModified !== known.modified : missing && known && known.modified !== undefined;
                         if (changedOnDisk && !(known && known.force && missing === !!known['missing'])) {
-                            link.files[relative] = Object.assign({}, known, {conflict: local[relative], force: false, 'missing': missing});
+                            link.files[relative] = Object.assign({write: local[relative]}, known, {conflict: local[relative], force: false, 'missing': missing});
                             conflicts.push(relative || linkName(link));
                             continue;
                         }
@@ -67,7 +67,10 @@ addToLibrary({
                         var writer = await handle.createWritable();
                         await writer.write(FS.readFile(mirrorPath(link, relative)));
                         await writer.close();
-                        link.files[relative] = {modified: (await handle.getFile()).lastModified, mtime: local[relative]};
+                        var record = {modified: (await handle.getFile()).lastModified, mtime: local[relative]}, latest = link.files[relative];
+                        if (latest && latest.write !== record.mtime) record.write = latest.write;
+                        if (latest && latest.remove && !exists(mirrorPath(link, relative))) record.remove = true;
+                        link.files[relative] = record;
                     }
                     for (var relative of removed) {
                         var known = link.files[relative];
@@ -177,8 +180,20 @@ addToLibrary({
             } finally { db.close(); }
         }
         function saveLinks() {
-            var value = links.map(function (link) { return {path: link.path, handle: link.handle, kind: link.kind, files: link.files}; });
+            var value = links.map(function (link) { return {path: link.path, handle: link.handle, kind: link.kind, files: link.files, version: 2}; });
             return transact('readwrite', function (store) { return store.put(value, root); });
+        }
+        function reconcile(link) {
+            var local = mirrorFiles(link);
+            Object.keys(link.files).forEach(function (relative) {
+                var known = link.files[relative], mtime = local[relative];
+                if (mtime === undefined) {
+                    if (!known.remove) delete link.files[relative];
+                } else if (known.mtime !== mtime && known.write !== mtime) {
+                    if (link.version) delete known.modified;
+                    else known.write = mtime;
+                }
+            });
         }
         function reconnect() {
             if (reconnecting) return;
@@ -209,6 +224,18 @@ addToLibrary({
         function removed(path) {
             var found = locate(path), known = found && found.link.files[found.relative];
             return !!found && found.link.kind === 'directory' && (!exists(path) || !!(known && known['missing']));
+        }
+        function write(path) {
+            var found = locate(path), known = found && found.link.files[found.relative];
+            if (!known) return;
+            known.write = modified(path);
+            queue(saveLinks).catch(function () {});
+        }
+        function remove(path) {
+            var found = locate(path), known = found && found.link.files[found.relative];
+            if (!known) return;
+            known.remove = true;
+            queue(saveLinks).catch(function () {});
         }
         function resolve(path, overwrite, done) {
             var gone = false;
@@ -271,10 +298,10 @@ addToLibrary({
                     throw error;
                 }
                 var known = link.files[relative], path = mirrorPath(link, relative);
-                if (known && known.modified === file.lastModified) continue;
+                if (known && known.modified === file.lastModified && exists(path) && known.mtime === modified(path)) continue;
                 if (file.size > fileLimit) continue;
                 var bytes = new Uint8Array(await file.arrayBuffer());
-                if (writing(path) || (exists(path) && (!known || known.mtime !== modified(path)))) continue;
+                if (writing(path) || (exists(path) ? !known || known.write === modified(path) : known && known.remove)) continue;
                 FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
                 FS.writeFile(path, bytes);
                 FS.utime(path, file.lastModified, file.lastModified);
@@ -286,7 +313,7 @@ addToLibrary({
                 var path = mirrorPath(link, relative);
                 if (writing(path)) continue;
                 if (exists(path)) {
-                    if (modified(path) !== link.files[relative].mtime) continue;
+                    if (modified(path) === link.files[relative].write) continue;
                     FS.unlink(path);
                 }
                 delete link.files[relative];
@@ -421,10 +448,11 @@ addToLibrary({
         queue(async function () {
             try { links = ((await transact('readonly', function (store) { return store.get(root); })) || []).filter(function (link) { return exists(link.path); }); }
             catch (error) { links = []; }
+            links.forEach(reconcile);
         }).then(function () {
             if (links.length) refresh();
         });
-        return thornoteLinks.state = {sync: sync, locate: locate, conflicted: conflicted, removed: removed, resolve: resolve, chooseFolder: chooseFolder, openFiles: openFiles, savePath: savePath};
+        return thornoteLinks.state = {sync: sync, write: write, remove: remove, locate: locate, conflicted: conflicted, removed: removed, resolve: resolve, chooseFolder: chooseFolder, openFiles: openFiles, savePath: savePath};
     },
 
     thornoteFilesWatch__deps: ['$thornoteLinks'],
@@ -437,6 +465,18 @@ addToLibrary({
         var links = thornoteLinks();
         if (!links) return thornoteSynced(callback, 'Browser storage is unavailable');
         links.sync(function (error) { thornoteSynced(callback, error); }, true);
+    },
+
+    thornoteWrite__deps: ['$thornoteLinks', '$UTF8ToString'],
+    thornoteWrite: function (path) {
+        var links = thornoteLinks();
+        if (links) links.write(UTF8ToString(path));
+    },
+
+    thornoteRemove__deps: ['$thornoteLinks', '$UTF8ToString'],
+    thornoteRemove: function (path) {
+        var links = thornoteLinks();
+        if (links) links.remove(UTF8ToString(path));
     },
 
     thornoteConflicted__deps: ['$thornoteLinks', '$UTF8ToString'],
