@@ -117,7 +117,7 @@ void EditorApp::drawCollections(ui::Rect r)
     };
     float top = r.y + 130;
     if (chooseFolder || !imported.empty()) {
-        context.text({r.x + 16, top, r.w - 56, 24}, "IMPORTED FOLDERS", theme.muted, 10, true);
+        context.text({r.x + 16, top, r.w - 56, 24}, "FOLDERS", theme.muted, 10, true);
         if (chooseFolder) {
             ui::Rect button{r.x + r.w - 40, top - 3, 30, 30};
             auto state = ui::button(context, "folders/import", button, "", [this] { commands.execute("folder.open"); },
