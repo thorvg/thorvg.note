@@ -434,6 +434,7 @@ void EditorApp::focus(bool focused)
 {
     if (focused) {
         chrome.focused = true;
+        workspace.refresh();
         refreshNoteFiles(true);
         if (!searchFocused()) focusEditor(!palette && menu.empty() && prompt == Prompt::None && !dialog);
     } else {

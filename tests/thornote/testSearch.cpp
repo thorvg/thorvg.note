@@ -1104,6 +1104,24 @@ TEST_CASE_FIXTURE(EditorTest, "recovered_changes_to_a_removed_file_ask_before_re
     CHECK_FALSE(tab.removed);
 }
 
+TEST_CASE_FIXTURE(EditorTest, "returning_to_the_window_shows_disk_edits_in_open_notes")
+{
+    storage::test::Directory folder;
+    auto clean = folder.path / "clean.md", edited = folder.path / "edited.md";
+    storage::test::write(clean, "original");
+    storage::test::write(edited, "original");
+    auto cleanId = app->workspace.open(clean, false);
+    auto editedId = app->workspace.open(edited, false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    REQUIRE(app->workspace.find(editedId)->document.text("local"));
+    app->focus(false);
+    storage::test::write(clean, "changed on disk");
+    storage::test::write(edited, "changed on disk");
+    app->focus(true);
+    REQUIRE(wait([&] { return app->workspace.find(cleanId)->document.text() == "changed on disk"; }));
+    CHECK(app->workspace.find(editedId)->document.text() == "local");
+}
+
 TEST_CASE_FIXTURE(EditorTest, "saving_a_note_removed_while_open_asks_to_recreate_it")
 {
     storage::test::Directory folder;
