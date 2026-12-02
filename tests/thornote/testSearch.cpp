@@ -667,6 +667,17 @@ TEST_CASE_FIXTURE(EditorTest, "exporting_a_note_writes_a_copy_to_the_chosen_file
     CHECK(draft.path.empty());
 }
 
+TEST_CASE_FIXTURE(EditorTest, "saving_a_new_note_suggests_a_markdown_file")
+{
+    document("draft note");
+    storage::Path suggested;
+    app->chooseFile = [&](bool, const storage::Path& path, const auto&) {
+        suggested = path;
+    };
+    REQUIRE(run("file.save"));
+    CHECK(suggested == "draft note.md");
+}
+
 TEST_CASE_FIXTURE(EditorTest, "note_previews_reuse_wrapping_and_follow_content_width_and_font_changes")
 {
     draw();

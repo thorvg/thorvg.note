@@ -680,7 +680,7 @@ storage::Path EditorApp::suggestedSavePath(uint64_t id) const
     auto last = name.find_last_not_of(" .");
     name.resize(last == std::string::npos ? 0 : last + 1);
     if (name.empty()) name = tab->title;
-    auto extension = tab->path.empty() ? std::string(".txt") : utf8(tab->path.extension());
+    auto extension = tab->path.empty() ? std::string(".md") : utf8(tab->path.extension());
     if (name.size() < extension.size() || name.compare(name.size() - extension.size(), extension.size(), extension) != 0) name += extension;
     return tab->path.empty() ? utf8Path(name) : tab->path.parent_path() / utf8Path(name);
 }
