@@ -809,11 +809,7 @@ void EditorApp::requestCloseFolder()
 {
     auto folder = menuFolder;
     workspace.error.clear();
-    if (!linkedFolder || !linkedFolder(folder)) {
-        forgetFolder(folder);
-        return;
-    }
-    auto unsaved = unsyncedFolder(folder);
+    auto unsaved = linkedFolder && linkedFolder(folder) && unsyncedFolder(folder);
     for (const auto& tab : workspace.documents()) {
         if (!inside(folder, tab->path)) continue;
         if (tab->busy()) {
@@ -873,6 +869,7 @@ void EditorApp::unlink(bool save)
         forgetFolder(folder);
         if (prompt == Prompt::CloseFolder) cancelPrompt();
     };
+    if (!linkedFolder || !linkedFolder(folder)) return close();
     if (save) unlinking = true;
     else close();
     unlinkFolder(folder, save, [this, save, close](std::string error) {

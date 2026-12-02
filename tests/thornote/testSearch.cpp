@@ -1415,6 +1415,69 @@ TEST_CASE_FIXTURE(EditorTest, "closing_a_linked_folder_asks_to_save_or_discard_w
     CHECK_FALSE(listed(linked));
 }
 
+TEST_CASE_FIXTURE(EditorTest, "closing_a_folder_closes_its_notes_and_asks_about_unsaved_ones")
+{
+    storage::test::Directory directory;
+    std::filesystem::create_directory(directory.path / "folder");
+    storage::test::write(directory.path / "folder" / "clean.md", "clean");
+    storage::test::write(directory.path / "folder" / "edited.md", "edited");
+    app->openPath(directory.path / "folder");
+    REQUIRE(useSourceLayouts());
+    auto folder = folders()[0];
+    app->setLayout(tn::Layout::Memo);
+    auto clean = app->workspace.open(folder / "clean.md", false);
+    auto edited = app->workspace.open(folder / "edited.md", false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    std::string error;
+
+    SUBCASE("nothing unsaved")
+    {
+        closeFolder(folder);
+        CHECK_FALSE(closeFolderPrompt());
+        CHECK_FALSE(app->workspace.find(clean));
+        CHECK_FALSE(app->workspace.find(edited));
+        CHECK_FALSE(listed(folder));
+    }
+    SUBCASE("saved")
+    {
+        REQUIRE(app->workspace.find(edited)->editor.insert("unsaved ", error));
+        closeFolder(folder);
+        REQUIRE(closeFolderPrompt());
+        click(promptButtons()[0]);
+        REQUIRE(wait([&] { return !app->workspace.find(edited); }));
+        draw();
+        CHECK_FALSE(closeFolderPrompt());
+        CHECK(storage::test::read(folder / "edited.md") == "unsaved edited");
+        CHECK_FALSE(app->workspace.find(clean));
+        CHECK_FALSE(listed(folder));
+    }
+    SUBCASE("discarded")
+    {
+        REQUIRE(app->workspace.find(edited)->editor.insert("unsaved ", error));
+        closeFolder(folder);
+        REQUIRE(closeFolderPrompt());
+        click(promptButtons()[1]);
+        draw();
+        CHECK_FALSE(closeFolderPrompt());
+        CHECK(storage::test::read(folder / "edited.md") == "edited");
+        CHECK_FALSE(app->workspace.find(clean));
+        CHECK_FALSE(app->workspace.find(edited));
+        CHECK_FALSE(listed(folder));
+    }
+    SUBCASE("cancelled")
+    {
+        REQUIRE(app->workspace.find(edited)->editor.insert("unsaved ", error));
+        closeFolder(folder);
+        REQUIRE(closeFolderPrompt());
+        click(promptButtons()[2]);
+        draw();
+        CHECK_FALSE(closeFolderPrompt());
+        CHECK(app->workspace.find(clean));
+        CHECK(app->workspace.find(edited)->dirty());
+        CHECK(listed(folder));
+    }
+}
+
 TEST_CASE_FIXTURE(EditorTest, "closing_a_linked_folder_saves_its_unsaved_notes_before_they_leave")
 {
     storage::test::Directory directory;
@@ -1456,7 +1519,7 @@ TEST_CASE_FIXTURE(EditorTest, "closing_a_linked_folder_saves_its_unsaved_notes_b
 
     closeFolder(local);
     CHECK(unlinked.size() == 1);
-    CHECK(app->workspace.find(outside));
+    CHECK_FALSE(app->workspace.find(outside));
     CHECK_FALSE(listed(local));
 }
 
