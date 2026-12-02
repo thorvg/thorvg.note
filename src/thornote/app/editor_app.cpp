@@ -1080,9 +1080,9 @@ void EditorApp::drawPrompt(ui::Rect viewport)
         return;
     }
     if (conflict) {
-        bool removed = false;
+        bool removed = tab->removed;
 #ifdef __EMSCRIPTEN__
-        removed = browserRemoved(tab->path);
+        removed = removed || browserRemoved(tab->path);
 #endif
         auto contentWidth = panel.w - 44;
         context.text({panel.x + 22, panel.y + 16, contentWidth, 28}, removed ? "File removed from disk" : "File changed on disk", theme.text, 16, true);

@@ -70,6 +70,7 @@ public:
     bool settingsOpen() const { return app->settings.open; }
     tn::Preferences preferences() const { return app->preferences(); }
     void selectNoteFolder(const storage::Path& path) { app->selectNoteFolder(path); }
+    tn::SessionState capture() const { return app->captureSession(false); }
     bool conflictPrompt() const { return app->prompt == EditorApp::Prompt::Conflict; }
     std::array<ui::Rect, 3> promptButtons() const { return {app->promptSave, app->promptDiscard, app->promptCancel}; }
     void focusEditor() { app->focusEditor(true); }
@@ -1056,6 +1057,125 @@ TEST_CASE_FIXTURE(EditorTest, "recovered_changes_to_a_file_changed_elsewhere_ask
     click(promptButtons()[0]);
     REQUIRE(wait([&] { return !app->workspace.busy(); }));
     CHECK(storage::test::read(path) == "local");
+    CHECK_FALSE(tab.dirty());
+}
+
+TEST_CASE_FIXTURE(EditorTest, "recovered_changes_to_a_removed_file_ask_before_recreating_it")
+{
+    storage::test::Directory folder;
+    auto path = folder.path / "note.md";
+    tn::SessionDocument state;
+    state.id = 1;
+    state.dirty = true;
+    SUBCASE("the file was there")
+    {
+        state.hadFile = true;
+    }
+    SUBCASE("an earlier run left it uncertain")
+    {
+        state.uncertain = true;
+    }
+    state.content.originalPath = path;
+    state.content.title = "note.md";
+    state.content.text = "local";
+    app->workspace.restore(std::move(state));
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    auto& tab = *app->workspace.find(1);
+    CHECK_FALSE(tab.uncertain);
+    CHECK(tab.removed);
+    CHECK_FALSE(conflictPrompt());
+
+    REQUIRE(run("file.save"));
+    REQUIRE(wait([&] { return !app->workspace.busy() && conflictPrompt(); }));
+    CHECK_FALSE(std::filesystem::exists(path));
+    draw();
+    click(promptButtons()[2]);
+    CHECK_FALSE(conflictPrompt());
+    CHECK(capture().documents.front().hadFile);
+
+    REQUIRE(run("file.save"));
+    REQUIRE(wait([&] { return !app->workspace.busy() && conflictPrompt(); }));
+    CHECK_FALSE(std::filesystem::exists(path));
+    draw();
+    click(promptButtons()[0]);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    CHECK(storage::test::read(path) == "local");
+    CHECK_FALSE(tab.dirty());
+    CHECK_FALSE(tab.removed);
+}
+
+TEST_CASE_FIXTURE(EditorTest, "saving_a_note_removed_while_open_asks_to_recreate_it")
+{
+    storage::test::Directory folder;
+    auto path = folder.path / "note.md";
+    storage::test::write(path, "original");
+    auto id = app->workspace.open(path, false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    activate(id);
+    auto& tab = *app->workspace.find(id);
+    REQUIRE(tab.document.text("local"));
+    std::filesystem::remove(path);
+    REQUIRE(run("file.save"));
+    REQUIRE(wait([&] { return !app->workspace.busy() && conflictPrompt(); }));
+    CHECK(tab.removed);
+    draw();
+    click(promptButtons()[0]);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    CHECK(storage::test::read(path) == "local");
+    CHECK_FALSE(tab.dirty());
+    CHECK_FALSE(tab.removed);
+}
+
+TEST_CASE_FIXTURE(EditorTest, "recreating_a_removed_file_keeps_one_made_meanwhile")
+{
+    storage::test::Directory folder;
+    auto path = folder.path / "note.md";
+    tn::SessionDocument state;
+    state.id = 1;
+    state.dirty = state.hadFile = true;
+    state.content.originalPath = path;
+    state.content.title = "note.md";
+    state.content.text = "local";
+    app->workspace.restore(std::move(state));
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    auto& tab = *app->workspace.find(1);
+    REQUIRE(run("file.save"));
+    REQUIRE(wait([&] { return !app->workspace.busy() && conflictPrompt(); }));
+    storage::test::write(path, "theirs");
+    draw();
+    click(promptButtons()[0]);
+    REQUIRE(wait([&] { return !app->workspace.busy() && conflictPrompt(); }));
+    CHECK(storage::test::read(path) == "theirs");
+    CHECK_FALSE(tab.removed);
+    draw();
+    click(promptButtons()[1]);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    CHECK(tab.document.text() == "theirs");
+    CHECK_FALSE(tab.dirty());
+}
+
+TEST_CASE_FIXTURE(EditorTest, "saving_a_removed_file_as_itself_writes_it")
+{
+    storage::test::Directory folder;
+    auto path = folder.path / "note.md";
+    tn::SessionDocument state;
+    state.id = 1;
+    state.dirty = state.hadFile = true;
+    state.content.originalPath = path;
+    state.content.title = "note.md";
+    state.content.text = "local";
+    app->workspace.restore(std::move(state));
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    auto& tab = *app->workspace.find(1);
+    app->chooseFile = [&](bool, const storage::Path& suggested, const auto& done) {
+        done({tn::utf8(suggested)}, {});
+    };
+    REQUIRE(run("file.saveAs"));
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    draw();
+    CHECK_FALSE(conflictPrompt());
+    CHECK(storage::test::read(path) == "local");
+    CHECK_FALSE(tab.removed);
     CHECK_FALSE(tab.dirty());
 }
 

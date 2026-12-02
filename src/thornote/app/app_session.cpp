@@ -70,7 +70,7 @@ SessionState EditorApp::captureSession(bool contents) const
         doc.content.revision = tab->document.revision();
         doc.content.format = tab->format;
         if (contents) doc.content.text = tab->document.text();
-        doc.hadFile = tab->stamp.exists();
+        doc.hadFile = tab->stamp.exists() || tab->removed;
         doc.diskDigest = tab->stamp.digest();
         doc.dirty = tab->dirty();
         doc.uncertain = tab->uncertain;

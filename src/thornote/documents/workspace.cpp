@@ -192,12 +192,13 @@ void Workspace::restore(SessionDocument state)
         } else {
             bool sameBase = state.hadFile == file.stamp.exists() && (!state.hadFile || state.diskDigest == file.stamp.digest());
             bool alreadySaved = file.stamp.exists() && tab->savedText == tab->document.text() && file.format.ending == tab->format.ending && file.format.bom == tab->format.bom;
-            if (!alreadySaved && !sameBase && file.stamp.exists()) {
+            if (!file.stamp.exists() && (state.hadFile || state.uncertain)) tab->removed = true;
+            else if (!alreadySaved && !sameBase && file.stamp.exists()) {
                 tab->stamp = {};
                 tab->conflicted = true;
             } else tab->uncertain = !alreadySaved && (state.uncertain || !sameBase);
             if (tab->uncertain) error = "Recovered unsaved changes; the original file changed. Use Save As: " + displayPath(tab->path);
-            else if (state.hadFile && !file.stamp.exists()) error = "Recovered buffer; the original file was removed: " + displayPath(tab->path);
+            else if (tab->removed) error = "Recovered buffer; the original file was removed: " + displayPath(tab->path);
         }
     });
 }
@@ -218,6 +219,8 @@ void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp
                            error = "Save may have completed. Reopen the file before retrying: " + result.error.message;
                        } else error = "Save failed: " + displayPath(path) + ": " + result.error.message;
                        tab->conflicted = result.error.code == storage::ErrorCode::Conflict;
+                       std::error_code missing;
+                       if (tab->conflicted) tab->removed = !std::filesystem::exists(path, missing);
                        return;
                    }
                    auto previous = std::exchange(tab->path, key(path));
@@ -239,7 +242,7 @@ void Workspace::write(uint64_t id, const storage::Path& path, storage::DiskStamp
                        tab->savedText = *snapshot;
                        tab->savedFormat = format;
                        tab->checkedRevision = uint64_t(-1);
-                       tab->uncertain = tab->conflicted = false;
+                       tab->uncertain = tab->conflicted = tab->removed = false;
                        message = "Saved " + tab->title;
                        if (fileAccessed) fileAccessed(key(tab->path), true);
                    };
@@ -256,6 +259,10 @@ bool Workspace::save(uint64_t id)
         error = "Reopen the file or save to another path after the uncertain write.";
         return false;
     }
+    if (tab->removed) {
+        tab->conflicted = true;
+        return false;
+    }
     error.clear();
     tab->saving = true;
     write(id, tab->path, tab->stamp, tab->document.text(), tab->format);
@@ -267,7 +274,7 @@ bool Workspace::saveAs(uint64_t id, const storage::Path& path)
     auto tab = find(id);
     if (!tab || tab->busy() || path.empty()) return false;
     auto destination = key(path);
-    if (!tab->path.empty() && key(tab->path) == destination) return save(id);
+    if (!tab->path.empty() && key(tab->path) == destination && !tab->removed) return save(id);
     for (const auto& other : tabs) {
         if (other->id != id && !other->path.empty() && key(other->path) == destination) {
             error = "The destination is already open in another tab.";
@@ -304,7 +311,11 @@ bool Workspace::overwrite(uint64_t id)
     if (!tab || tab->busy() || tab->path.empty()) return false;
     tab->conflicted = false;
     if (!resolve) {
-        replace(id, tab->path);
+        if (tab->removed) {
+            error.clear();
+            tab->saving = true;
+            write(id, tab->path, {}, tab->document.text(), tab->format);
+        } else replace(id, tab->path);
         return true;
     }
     error.clear();
@@ -370,7 +381,7 @@ void Workspace::load(uint64_t id)
         tab->stamp = std::move(result.value.stamp);
         tab->savedText = tab->document.text();
         tab->checkedRevision = uint64_t(-1);
-        tab->persistenceFailed = tab->uncertain = false;
+        tab->persistenceFailed = tab->uncertain = tab->removed = false;
         message = "Reloaded " + tab->title;
     });
 }

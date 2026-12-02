@@ -37,6 +37,8 @@ struct DocumentTab
     bool loading = false, saving = false, uncertain = false, configured = false, persistenceFailed = false;
     // A save found the file changed on disk; overwrite() or reload() settles it.
     bool conflicted = false;
+    // The file left the disk while the document kept changes; a save asks before writing it again.
+    bool removed = false;
     // Layouts holding the document, one bit each.
     uint8_t layouts = 0;
     mutable uint64_t checkedRevision = uint64_t(-1);
