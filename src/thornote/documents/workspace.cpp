@@ -340,6 +340,22 @@ bool Workspace::reload(uint64_t id)
     return true;
 }
 
+void Workspace::refresh()
+{
+    for (const auto& tab : tabs) {
+        if (tab->busy() || tab->path.empty() || !tab->stamp.exists() || tab->conflicted || tab->dirty()) continue;
+        files.open(tab->path, {false, fileLimit}, [this, id = tab->id, revision = tab->document.revision()](storage::Result<storage::LoadedFile> result) {
+            auto tab = find(id);
+            if (!result || !tab || tab->busy() || tab->document.revision() != revision || result.value.stamp.digest() == tab->stamp.digest()) return;
+            if (!tab->document.text(result.value.text)) return;
+            tab->format = tab->savedFormat = result.value.format;
+            tab->stamp = std::move(result.value.stamp);
+            tab->savedText = tab->document.text();
+            tab->checkedRevision = uint64_t(-1);
+        });
+    }
+}
+
 void Workspace::load(uint64_t id)
 {
     files.open(find(id)->path, {false, fileLimit}, [this, id](storage::Result<storage::LoadedFile> result) {

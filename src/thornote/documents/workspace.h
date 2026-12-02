@@ -69,6 +69,8 @@ public:
     bool overwrite(uint64_t id);
     // Replaces the document with its file on disk, discarding unsaved changes.
     bool reload(uint64_t id);
+    // Reloads the documents without unsaved changes whose files changed on disk; an edit made meanwhile is kept.
+    void refresh();
     // Writes a copy of the document to another file; the tab stays on its own file.
     bool saveCopy(uint64_t id, const storage::Path&);
     bool rename(uint64_t id, const storage::Path& filename);

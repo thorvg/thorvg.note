@@ -198,6 +198,7 @@ EditorApp::EditorApp(const std::function<void()>& wake, const storage::Path& set
         return workspace.writing(path);
     };
     browserFilesChanged(writing, [this, wake] {
+        workspace.refresh();
         refreshNoteFiles(true);
         if (wake) wake();
     });

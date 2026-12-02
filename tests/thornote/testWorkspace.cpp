@@ -292,6 +292,31 @@ TEST_CASE_FIXTURE(PersistedWorkspace, "a_written_file_is_named_before_storage_sy
     CHECK(std::filesystem::exists(written[0]));
 }
 
+TEST_CASE_FIXTURE(PersistedWorkspace, "refreshing_reloads_the_documents_without_unsaved_changes")
+{
+    storage::test::write(directory.file("clean.md"), "original");
+    storage::test::write(directory.file("edited.md"), "original");
+    storage::test::write(directory.file("typing.md"), "original");
+    auto clean = workspace.open(directory.file("clean.md"));
+    auto edited = workspace.open(directory.file("edited.md"));
+    auto typing = workspace.open(directory.file("typing.md"));
+    REQUIRE(wait([&] { return !workspace.busy(); }));
+    REQUIRE(workspace.find(edited)->document.text("mine"));
+    for (auto name : {"clean.md", "edited.md", "typing.md"})
+        storage::test::write(directory.file(name), "changed on disk");
+    workspace.refresh();
+    REQUIRE(workspace.find(typing)->document.text("typed meanwhile"));
+    size_t delivered = 0;
+    for (auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5); delivered < 2 && std::chrono::steady_clock::now() < end;)
+        delivered += workspace.poll();
+    REQUIRE(delivered == 2);
+    CHECK(workspace.find(clean)->document.text() == "changed on disk");
+    CHECK_FALSE(workspace.find(clean)->dirty());
+    CHECK(workspace.find(edited)->document.text() == "mine");
+    CHECK(workspace.find(typing)->document.text() == "typed meanwhile");
+    CHECK(workspace.find(typing)->dirty());
+}
+
 TEST_CASE_FIXTURE(PersistedWorkspace, "opening_documents_keeps_the_current_document_until_ready")
 {
     auto previous = workspace.create().id;
