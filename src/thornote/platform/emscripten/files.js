@@ -28,7 +28,7 @@ addToLibrary({
         if (thornoteLinks.state !== undefined) return thornoteLinks.state;
         var root = Module['storageRoot'];
         if (!root) return thornoteLinks.state = null;
-        var requests = [];
+        var requests = [], touched = [];
         var fileLimit = 16 * 1024 * 1024, folderLimit = 4096;
         var links = [], work = Promise.resolve(), reconnecting = false;
         function exists(path) { return FS.analyzePath(path).exists; }
@@ -39,7 +39,7 @@ addToLibrary({
             return next;
         }
         async function persist() {
-            var pending = requests.splice(0), errors = [], wrote = false;
+            var pending = requests.splice(0), failures = new Map(), general = '', wrote = false;
             for (var link of links.slice()) {
                 try {
                     var local = mirrorFiles(link);
@@ -88,16 +88,21 @@ addToLibrary({
                         throw new Error('Changed on disk in "' + linkName(link) + '": ' + conflicts.join(', '));
                     }
                     wrote = true;
-                } catch (error) { errors.push(message(error)); }
+                } catch (error) {
+                    failures.set(link, message(error));
+                    console.warn(message(error));
+                }
             }
             links = links.filter(function (link) { return link.kind !== 'file' || exists(link.path); });
-            if (wrote) await saveLinks().catch(function (error) { errors.push(message(error)); });
-            var linkError = errors.join('; ');
+            if (wrote) await saveLinks().catch(function (error) { general = message(error); });
             var error = await new Promise(function (resolve) {
                 try { FS.syncfs(false, resolve); }
                 catch (failure) { resolve(failure); }
             });
-            pending.forEach(function (entry) { entry.done(error ? String(error) : entry.links ? linkError : ''); });
+            pending.forEach(function (entry) {
+                var failed = entry.links.map(function (link) { return failures.get(link); }).filter(Boolean).join('; ');
+                entry.done(error ? String(error) : failed || (entry.links.length ? general : ''));
+            });
         }
         function textFile(name) { return /\.(md|txt)$/i.test(name); }
         function hidden(name, relative) { return relative === '' && name === '.tnote' ? false : name.charAt(0) === '.' || name === 'node_modules'; }
@@ -225,14 +230,19 @@ addToLibrary({
             var found = locate(path), known = found && found.link.files[found.relative];
             return !!found && found.link.kind === 'directory' && (!exists(path) || !!(known && known['missing']));
         }
+        function touch(path) {
+            var found = locate(path);
+            if (found && touched.indexOf(found.link) < 0) touched.push(found.link);
+            return found;
+        }
         function write(path) {
-            var found = locate(path), known = found && found.link.files[found.relative];
+            var found = touch(path), known = found && found.link.files[found.relative];
             if (!known) return;
             known.write = modified(path);
             queue(function () { return saveLinks(); }).catch(function () {});
         }
         function remove(path) {
-            var found = locate(path), known = found && found.link.files[found.relative];
+            var found = touch(path), known = found && found.link.files[found.relative];
             if (!known) return;
             known.remove = true;
             queue(function () { return saveLinks(); }).catch(function () {});
@@ -273,7 +283,7 @@ addToLibrary({
                 if (error) return done(error);
                 var conflicts = Object.keys(link.files).filter(function (relative) { return link.files[relative].conflict !== undefined; });
                 done(conflicts.length ? 'Changed on disk in "' + linkName(link) + '": ' + conflicts.join(', ') : 'Some notes in "' + linkName(link) + '" could not be saved to disk');
-            }, true);
+            }, link);
         }
         function resolve(path, overwrite, done) {
             var gone = false;
@@ -375,8 +385,10 @@ addToLibrary({
                 _thornoteFilesChanged();
             }, function () {});
         }
-        function sync(done, links) {
-            requests.push({done: done, links: !!links});
+        function sync(done, link) {
+            if (link && touched.indexOf(link) < 0) touched.push(link);
+            requests.push({done: done, links: touched});
+            touched = [];
             if (requests.length === 1) queue(persist);
         }
         function pick(open, attach, noun, done) {
@@ -502,7 +514,7 @@ addToLibrary({
     thornoteSync: function (callback) {
         var links = thornoteLinks();
         if (!links) return thornoteSynced(callback, 'Browser storage is unavailable');
-        links.sync(function (error) { thornoteSynced(callback, error); }, true);
+        links.sync(function (error) { thornoteSynced(callback, error); });
     },
 
     thornoteWrite__deps: ['$thornoteLinks', '$UTF8ToString'],
