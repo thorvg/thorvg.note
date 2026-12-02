@@ -38,7 +38,7 @@ std::vector<DocumentTab*> EditorApp::filteredDocuments() const
         if (!tab->in(composition)) continue;
         if (composition == Layout::Note && !commandList) {
             if (collection == "favorites" && !favorites.count(tab->id)) continue;
-            if (collection == "unsaved" && !tab->path.empty()) continue;
+            if (collection == "unsaved" && !tab->path.empty() && !tab->dirty()) continue;
             if (!noteSearch.value().empty() && !matches(tab->title, noteSearch.value()) && !contains(*tab)) continue;
         }
         result.push_back(tab.get());
@@ -68,7 +68,7 @@ void EditorApp::drawCollections(ui::Rect r)
     for (const auto& tab : workspace.documents()) {
         if (!tab->in(Layout::Note)) continue;
         favoriteCount += favorites.count(tab->id);
-        if (tab->path.empty()) ++unsaved;
+        if (tab->path.empty() || tab->dirty()) ++unsaved;
     }
     collectionItems = {
         {"all", "All", {}, "grid"},

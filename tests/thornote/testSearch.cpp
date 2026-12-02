@@ -37,6 +37,9 @@ public:
     auto& state() { return app->find; }
     auto& browser() { return app->noteBrowser; }
     const auto& collection() const { return app->collection; }
+    void collection(std::string id) { app->collection = std::move(id); }
+    std::vector<DocumentTab*> listedDocuments() const { return app->filteredDocuments(); }
+    const std::string& unsavedCount() const { return app->collectionItems[2].detail; }
     bool run(std::string_view command) { return app->commands.execute(command); }
     bool enabled(std::string_view command) { return app->commands.find(command)->enabled(); }
     void draw(float width = 800) { app->render(width, 600, ui::frameTime()); }
@@ -419,6 +422,29 @@ TEST_CASE_FIXTURE(EditorTest, "new_drafts_remain_in_all_notes")
     REQUIRE(run("file.new"));
     CHECK(collection() == "all");
     CHECK(app->workspace.documents().size() == 2);
+}
+
+TEST_CASE_FIXTURE(EditorTest, "unsaved_notes_list_every_note_with_changes")
+{
+    storage::test::Directory directory;
+    for (auto name : {"edited.md", "clean.md"})
+        storage::test::write(directory.file(name), name);
+    app->setLayout(tn::Layout::Note);
+    auto edited = app->workspace.open(directory.file("edited.md"), false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    REQUIRE(app->workspace.find(edited)->document.text("changed"));
+    auto clean = app->workspace.open(directory.file("clean.md"), false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    REQUIRE(app->workspace.find(clean));
+    REQUIRE(run("file.new"));
+    auto draft = app->workspace.active();
+    collection("unsaved");
+    std::vector<uint64_t> listed;
+    for (auto* tab : listedDocuments())
+        listed.push_back(tab->id);
+    CHECK(listed == std::vector<uint64_t>{edited, draft->id});
+    draw();
+    CHECK(unsavedCount() == "2");
 }
 
 TEST_CASE_FIXTURE(EditorTest, "notes_open_one_at_a_time_and_only_the_focused_one_follows_to_memo")
