@@ -704,6 +704,25 @@ TEST_CASE_FIXTURE(EditorTest, "saving_a_new_note_suggests_a_markdown_file")
     CHECK(suggested == "draft note.md");
 }
 
+TEST_CASE_FIXTURE(EditorTest, "a_saved_note_suggests_its_own_file")
+{
+    storage::test::Directory directory;
+    auto path = directory.file("note.md");
+    storage::test::write(path, "First line\nbody");
+    app->setLayout(tn::Layout::Note);
+    auto id = app->workspace.open(path, false);
+    REQUIRE(wait([&] { return !app->workspace.busy(); }));
+    activate(id);
+    std::vector<storage::Path> suggested;
+    app->chooseFile = [&](bool, const storage::Path& path, const auto& done) {
+        suggested.push_back(path);
+        done({}, {});
+    };
+    REQUIRE(run("file.export"));
+    REQUIRE(run("file.saveAs"));
+    CHECK(suggested == std::vector<storage::Path>{app->workspace.find(id)->path, app->workspace.find(id)->path});
+}
+
 TEST_CASE_FIXTURE(EditorTest, "note_previews_reuse_wrapping_and_follow_content_width_and_font_changes")
 {
     draw();

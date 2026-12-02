@@ -670,8 +670,8 @@ storage::Path EditorApp::suggestedSavePath(uint64_t id) const
 {
     auto tab = workspace.find(id);
     if (!tab) return {};
+    if (!tab->path.empty()) return tab->path;
     auto name = tab->displayTitle(composition == Layout::Note);
-    if (!tab->path.empty() && name == displayName(tab->path)) return tab->path;
 
     // A content title suggests a filename, never a directory or path.
     for (auto& ch : name) {
@@ -681,9 +681,8 @@ storage::Path EditorApp::suggestedSavePath(uint64_t id) const
     auto last = name.find_last_not_of(" .");
     name.resize(last == std::string::npos ? 0 : last + 1);
     if (name.empty()) name = tab->title;
-    auto extension = tab->path.empty() ? std::string(".md") : utf8(tab->path.extension());
-    if (name.size() < extension.size() || name.compare(name.size() - extension.size(), extension.size(), extension) != 0) name += extension;
-    return tab->path.empty() ? utf8Path(name) : tab->path.parent_path() / utf8Path(name);
+    if (!name.ends_with(".md")) name += ".md";
+    return utf8Path(name);
 }
 
 void EditorApp::save(uint64_t id, bool saveAs)
